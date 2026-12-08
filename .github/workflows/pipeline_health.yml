@@ -28,6 +28,7 @@ jobs:
       UNIFIED_REPO: Francespo/xwing-unified-data
       API: https://api.m3tacron.com
       UNIFIED_RAW: https://raw.githubusercontent.com/Francespo/xwing-unified-data/main
+      COOLIFY_WEBHOOK: https://coolify.m3tacron.com/webhooks/source/github/events
 
     steps:
       - uses: actions/checkout@v5
@@ -58,6 +59,15 @@ jobs:
             fi
           else
             add "API unreachable: $API/api/cache/stats (frontend may still be 200)"
+          fi
+
+          # --- deploy webhook reachability ---
+          # Auto-deploy only works while GitHub can reach the Coolify webhook.
+          # The Coolify UI itself is private, so a proxy change can silently
+          # 503 this path and leave main undeployed.
+          WEBHOOK_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$COOLIFY_WEBHOOK" || echo 000)"
+          if ! printf '%s' "$WEBHOOK_CODE" | grep -Eq '^[23][0-9][0-9]$'; then
+            add "Coolify GitHub webhook unreachable (HTTP $WEBHOOK_CODE); pushes to main will not deploy"
           fi
 
           # --- deployed points windows ---
