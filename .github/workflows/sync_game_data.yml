@@ -53,7 +53,10 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.SYNC_APP_ID }}
+          # SYNC_APP_ID is the numeric App ID. GitHub accepts either the App
+          # ID or the Client ID as the JWT issuer, and v3 renamed this input
+          # to client-id (app-id still works but logs a deprecation warning).
+          client-id: ${{ secrets.SYNC_APP_ID }}
           private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
           owner: Francespo
           repositories: m3tacron
