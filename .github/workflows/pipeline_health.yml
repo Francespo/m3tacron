@@ -30,7 +30,7 @@ jobs:
       UNIFIED_RAW: https://raw.githubusercontent.com/Francespo/xwing-unified-data/main
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check points freshness, deploy drift and sync PRs
         run: |
