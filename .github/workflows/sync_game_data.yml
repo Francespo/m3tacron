@@ -51,7 +51,7 @@ jobs:
 
       - name: Create GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.SYNC_APP_ID }}
           private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
@@ -59,7 +59,7 @@ jobs:
           repositories: m3tacron
 
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
           fetch-depth: 0
@@ -69,12 +69,12 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
@@ -85,7 +85,42 @@ jobs:
         run: python3 scripts/validate_points_pipeline.py
 
       - name: Reconcile every pilot with the latest YASB release
-        run: python3 external_data/xwing-data2/scripts/check_yasb_pilots.py
+        env:
+          # Authenticate the GitHub API request that resolves the latest YASB
+          # release commit. Unauthenticated requests share the runner's
+          # 60 requests/hour IP quota, which intermittently returns HTTP 403
+          # and failed the whole sync before the data PR could be opened.
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+
+          for attempt in 1 2 3; do
+            output="$(python3 external_data/xwing-data2/scripts/check_yasb_pilots.py 2>&1)"
+            rc=$?
+            printf '%s\n' "$output"
+            if [ "$rc" -eq 0 ]; then
+              exit 0
+            fi
+
+            # A rate-limited or unreachable GitHub API is a transient external
+            # failure, not a points mismatch: validate_points_pipeline.py
+            # already validated the vendored points. Retry a couple of times,
+            # then warn and let the sync continue instead of blocking the
+            # daily data PR on someone else's rate limit.
+            if printf '%s' "$output" | grep -Eq "cannot read YASB commit history|cannot resolve a YASB commit|HTTP Error 403|rate limit"; then
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::YASB GitHub API unavailable (attempt $attempt/3); retrying in 30s"
+                sleep 30
+                continue
+              fi
+              echo "::warning::YASB reconciliation skipped: GitHub API unavailable after 3 attempts"
+              exit 0
+            fi
+
+            # Any other failure is a genuine pilot/points mismatch.
+            exit "$rc"
+          done
 
       - name: Open or update the data sync PR
         env:
