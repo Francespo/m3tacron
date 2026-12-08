@@ -96,6 +96,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          # GitHub runs this with `bash -e`; disable it so a failed command
+          # substitution can be classified below instead of aborting the step
+          # before the rate-limit fallback runs.
+          set +e
           set -uo pipefail
 
           for attempt in 1 2 3; do
