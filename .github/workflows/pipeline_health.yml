@@ -94,11 +94,11 @@ jobs:
           fi
 
           # --- workflow failures ---
-          U_RUN="$(gh run list -R "$UNIFIED_REPO" --workflow "Sync Game Data & Auto-detect Points" --limit 1 --json conclusion,createdAt --jq '.[0] // empty')"
+          U_RUN="$(gh run list -R "$UNIFIED_REPO" --workflow "Sync Game Data & Auto-detect Points" --branch main --limit 1 --json conclusion,createdAt --jq '.[0] // empty')"
           if [ -n "$U_RUN" ] && [ "$(printf '%s' "$U_RUN" | jq -r '.conclusion')" = "failure" ]; then
             add "xwing-unified-data sync workflow last run failed ($(printf '%s' "$U_RUN" | jq -r '.createdAt'))"
           fi
-          M_RUN="$(gh run list --workflow "Sync Game Data" --limit 1 --json conclusion,createdAt --jq '.[0] // empty')"
+          M_RUN="$(gh run list --workflow "Sync Game Data" --branch main --limit 1 --json conclusion,createdAt --jq '.[0] // empty')"
           if [ -n "$M_RUN" ] && [ "$(printf '%s' "$M_RUN" | jq -r '.conclusion')" = "failure" ]; then
             add "m3tacron Sync Game Data workflow last run failed ($(printf '%s' "$M_RUN" | jq -r '.createdAt'))"
           fi
