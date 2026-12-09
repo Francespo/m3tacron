@@ -10553,5 +10553,15 @@
     "city": "Mahwah",
     "country": "United States",
     "continent": "North America"
+  },
+  "Berlin, Germany": {
+    "city": "Berlin",
+    "country": "Germany",
+    "continent": "Europe"
+  },
+  "Forge, Berlin,\u00a0Germany": {
+    "city": "Berlin",
+    "country": "Germany",
+    "continent": "Europe"
   }
 }
