@@ -56,16 +56,22 @@ def test_meta_snapshot_time_ranges():
     assert "2024-01-01" in d_custom["date_range"]
 
     # Test points_update preset for XWA
+    from backend.points_history import get_latest_points_date
+
+    expected_xwa = get_latest_points_date("xwa")
+    assert expected_xwa is not None
     res_pts_xwa = client.get("/api/meta-snapshot?time_range=points_update&data_source=xwa")
     assert res_pts_xwa.status_code == 200
     d_pts_xwa = res_pts_xwa.json()
-    assert d_pts_xwa["date_start"] == "2026-10-11"
+    assert d_pts_xwa["date_start"] == expected_xwa
 
     # Test points_update preset for Legacy
+    expected_legacy = get_latest_points_date("legacy")
+    assert expected_legacy is not None
     res_pts_leg = client.get("/api/meta-snapshot?time_range=points_update&data_source=legacy")
     assert res_pts_leg.status_code == 200
     d_pts_leg = res_pts_leg.json()
-    assert d_pts_leg["date_start"] == "2026-09-26"
+    assert d_pts_leg["date_start"] == expected_legacy
 
 def test_tournaments():
     response = client.get("/api/tournaments?size=10")
