@@ -65,6 +65,27 @@ function loadJson(filePath) {
     }
 }
 
+function normalizeUpgradeCost(cost) {
+    if (cost === null || cost === undefined) return cost;
+    if (typeof cost === 'object' && 'value' in cost) {
+        const value = typeof cost.value === 'string' ? Number(cost.value) : cost.value;
+        if (Number.isFinite(value)) {
+            return { ...cost, value };
+        }
+    }
+    return cost;
+}
+
+function upgradeCostValue(cost) {
+    if (cost === null || cost === undefined) return null;
+    if (typeof cost === 'object' && 'value' in cost) {
+        const value = typeof cost.value === 'string' ? Number(cost.value) : Number(cost.value);
+        return Number.isFinite(value) ? value : null;
+    }
+    const value = Number(cost);
+    return Number.isFinite(value) ? value : null;
+}
+
 function processSource(source) {
     console.log(`Processing ${source.name}...`);
     const manifestPath = path.join(source.root, 'data/manifest.json');
@@ -126,22 +147,35 @@ function processSource(source) {
                     // Store Pilots
                     if (shipData.pilots) {
                         shipData.pilots.forEach(pilot => {
-                            const isStandardLegal = pilot.standard === true || pilot.extended === true;
+                            // `valid_in_standard` is true only for cards that are
+                            // actually Standard-legal (XWA Standard / 50P). Extended-
+                            // only cards stay browsable via extended/epic formats.
+                            const isStandardLegal = pilot.standard === true;
+                            const pilotSlots = Array.isArray(pilot.slots) ? pilot.slots : [];
+                            const standardLoadout = Array.isArray(pilot.standardLoadout)
+                                ? pilot.standardLoadout
+                                : null;
                             output.pilots[pilot.xws] = {
                                 name: pilot.name,
                                 xws: pilot.xws,
                                 initiative: pilot.initiative,
                                 limited: pilot.limited,
+                                restricted: pilot.restricted ?? 0,
                                 cost: pilot.cost,
                                 loadout: pilot.loadout,
                                 ship: shipXws,
                                 faction: faction,
                                 image: pilot.image,
                                 artwork: pilot.artwork,
-                                upgrades: pilot.upgrades, // Slots
+                                slots: pilotSlots,
                                 caption: pilot.caption,
                                 ability: pilot.ability,
+                                text: pilot.text,
                                 shipAbility: pilot.shipAbility,
+                                keywords: pilot.keywords || [],
+                                charges: pilot.charges,
+                                force: pilot.force,
+                                standardLoadout,
                                 standard: pilot.standard ?? false,
                                 extended: pilot.extended ?? false,
                                 epic: pilot.epic ?? false,
@@ -164,15 +198,20 @@ function processSource(source) {
                 // Upgrade files often contain multiple upgrades of the same Type
                 if (Array.isArray(upgradeData)) {
                     upgradeData.forEach(upgrade => {
-                         const isStandardLegal = upgrade.standard === true || upgrade.extended === true;
+                         const isStandardLegal = upgrade.standard === true;
+                         const normalizedCost = normalizeUpgradeCost(upgrade.cost);
                          output.upgrades[upgrade.xws] = {
                             name: upgrade.name,
                             xws: upgrade.xws,
                             limited: upgrade.limited,
-                            cost: upgrade.cost,
+                            restricted: upgrade.restricted ?? 0,
+                            cost: normalizedCost,
+                            cost_value: upgradeCostValue(normalizedCost),
                             standard: upgrade.standard ?? false,
                             extended: upgrade.extended ?? false,
                             epic: upgrade.epic ?? false,
+                            standardLoadoutOnly: upgrade.standardLoadoutOnly === true,
+                            restrictions: upgrade.restrictions || [],
                             valid_in_standard: isStandardLegal,
                             sides: upgrade.sides.map(side => ({
                                 title: side.title,

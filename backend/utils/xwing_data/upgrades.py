@@ -52,12 +52,17 @@ def load_all_upgrades(source: DataSource = DataSource.XWA) -> dict:
                         "sides": _sides,
                         "cost": upgrade.get("cost", {}),
                         "limited": upgrade.get("limited", 0),
+                        "restricted": upgrade.get("restricted", 0) or 0,
                         "slot_category": slot_category, # Normalized slot name
                         "slots": _all_slots,
                         "charges": {"value": _charges_val if _charges_val is not None else 0, "recovers": _charges_recovers} if _charges_val is not None else None,
                         "force": {"value": _force_val} if _force_val is not None else None,
                         "keywords": [],  # Upgrades have no keywords in xwing-data2
-                        "valid_in_standard": upgrade.get("standard", False) or upgrade.get("extended", False),
+                        "standard": bool(upgrade.get("standard", False)),
+                        "extended": bool(upgrade.get("extended", False)),
+                        "standard_loadout_only": bool(upgrade.get("standardLoadoutOnly", False)),
+                        "restrictions": upgrade.get("restrictions") or [],
+                        "valid_in_standard": bool(upgrade.get("standard", False)),
                         "wildspace": upgrade.get("wildspace", False),
                         "epic": upgrade.get("epic", False),
                         "image": upgrade.get("image") or (_sides[0].get("image") if _sides else ""),

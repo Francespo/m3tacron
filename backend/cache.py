@@ -95,6 +95,7 @@ STALE_MAX_SECONDS = float(os.getenv("CACHE_STALE_MAX_SECONDS", "1800"))
 _CACHE_CODE_PATHS = (
     "analytics",       # all aggregations behind the cached endpoints
     "api",             # formatters + detail snapshots stored in the cache
+    "build",           # squad builder catalog/legality codec
     "utils",           # xwing_data, list_keys, stats used during aggregation
     "data_structures",  # Faction/Format/Source vocabularies used in results
     "cache.py",        # key semantics
