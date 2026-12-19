@@ -17,7 +17,7 @@ from ..cache import get_cached_or_compute
 from ..data_structures.sorting_order import SortingCriteria, SortDirection
 from ..data_structures.data_source import DataSource
 from ..utils.xwing_data.pilots import load_all_pilots
-from ..utils.xwing_data.upgrades import load_all_upgrades
+from ..utils.xwing_data.upgrades import canonical_upgrade_xws, load_all_upgrades
 from ..database import engine
 
 router = APIRouter(prefix="/api/pilot", tags=["Pilot Detail"])
@@ -67,6 +67,7 @@ def get_pilot_upgrades(
         if formats and f not in formats:
             continue
         for upg_xws, st in (snap["pilot_upgrades"][f].get(pilot_xws) or {}).items():
+            upg_xws = canonical_upgrade_xws(upg_xws, ds)
             m = merged.setdefault(upg_xws, {"lists": 0, "games": 0, "wins": 0})
             m["lists"] += st["lists"]
             m["games"] += st["games"]
@@ -195,7 +196,10 @@ def get_pilot_configurations(
         for combo, cfg in (snap["pilot_configs"][f].get(pilot_xws) or {}).items():
             if combo not in by_combo:
                 by_combo[combo] = {
-                    "upgrade_ids": list(cfg.get("upgrade_ids") or []),
+                    "upgrade_ids": [
+                        canonical_upgrade_xws(uid, ds)
+                        for uid in (cfg.get("upgrade_ids") or [])
+                    ],
                     "count": 0,
                     "lists": 0,
                     "games": 0,
@@ -213,6 +217,7 @@ def get_pilot_configurations(
     for cfg in sorted_configs:
         enriched_upgrades = []
         for uid in cfg["upgrade_ids"]:
+            uid = canonical_upgrade_xws(uid, ds)
             info = all_upgrades.get(uid, {})
             cost_obj = info.get("cost", {})
             cost_val = cost_obj.get("value") if isinstance(cost_obj, dict) else cost_obj

@@ -13,7 +13,11 @@ from ..analytics.precompute import get_snapshot
 from ..cache import get_cached_or_compute
 from ..data_structures.data_source import DataSource
 from ..utils.xwing_data.pilots import load_all_pilots
-from ..utils.xwing_data.upgrades import load_all_upgrades, get_upgrade_info
+from ..utils.xwing_data.upgrades import (
+    canonical_upgrade_xws,
+    load_all_upgrades,
+    get_upgrade_info,
+)
 from ..database import engine
 
 router = APIRouter(prefix="/api/upgrade", tags=["Upgrade Detail"])
@@ -26,6 +30,7 @@ def get_upgrade_info_endpoint(
 ):
     """Return static upgrade info (name, image, cost, limited)."""
     ds = DataSource(data_source) if data_source in ("xwa", "legacy") else DataSource.XWA
+    upgrade_xws = canonical_upgrade_xws(upgrade_xws, ds)
     info = get_upgrade_info(upgrade_xws, ds)
     if not info:
         info = {"name": upgrade_xws, "xws": upgrade_xws, "image": "", "sides": []}
@@ -40,6 +45,7 @@ def get_upgrade_pilots(
 ):
     """Return stats for pilots who equip this upgrade (reads precomputed snapshot)."""
     ds = DataSource(data_source) if data_source in ("xwa", "legacy") else DataSource.XWA
+    upgrade_xws = canonical_upgrade_xws(upgrade_xws, ds)
     key = f"upg_pilots_snap|{upgrade_xws}|{data_source}|{','.join(sorted(formats or []))}"
     def _compute():
         return _pilots_from_snapshot(upgrade_xws, ds, formats)
@@ -47,6 +53,7 @@ def get_upgrade_pilots(
 
 
 def _pilots_from_snapshot(upgrade_xws, ds, formats):
+    upgrade_xws = canonical_upgrade_xws(upgrade_xws, ds)
     snap = get_snapshot(ds)
     fmt_keys = [f for f in snap["upgrade_pilots"] if not formats or f in formats]
     by_pilot = {}
@@ -166,6 +173,7 @@ def get_upgrade_ships(
 ):
     """Return stats for ships whose pilots equip this upgrade (reads precomputed snapshot)."""
     ds = DataSource(data_source) if data_source in ("xwa", "legacy") else DataSource.XWA
+    upgrade_xws = canonical_upgrade_xws(upgrade_xws, ds)
     key = f"upg_ships_snap|{upgrade_xws}|{data_source}|{','.join(sorted(formats or []))}"
     def _compute():
         return _ships_from_snapshot(upgrade_xws, ds, formats)
@@ -173,6 +181,7 @@ def get_upgrade_ships(
 
 
 def _ships_from_snapshot(upgrade_xws, ds, formats):
+    upgrade_xws = canonical_upgrade_xws(upgrade_xws, ds)
     pilots_data = _pilots_from_snapshot(upgrade_xws, ds, formats)
     return _build_upgrade_ships(pilots_data)
 
@@ -223,6 +232,7 @@ def get_upgrade_chart(
 ):
     """Return monthly usage history for the upgrade (reads precomputed snapshot; comparisons fall back to live)."""
     ds = DataSource(data_source) if data_source in ("xwa", "legacy") else DataSource.XWA
+    upgrade_xws = canonical_upgrade_xws(upgrade_xws, ds)
     if not comparison:
         key = f"upg_chart_snap|{upgrade_xws}|{data_source}|{','.join(sorted(formats or []))}"
         def _compute():

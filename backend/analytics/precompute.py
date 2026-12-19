@@ -27,6 +27,7 @@ from ..cache import get_cached_or_compute
 from ..database import engine
 from ..data_structures.data_source import DataSource
 from ..list_index import list_pilot_upgrades_cte, list_pilots_cte
+from ..utils.xwing_data.upgrades import canonical_upgrade_xws
 
 
 def _safe_games(swiss_wins, swiss_losses, swiss_draws, cut_wins, cut_losses, cut_draws):
@@ -101,6 +102,7 @@ def build_snapshot(ds: DataSource) -> dict:
 
     for pilot_xws, upg_xws, fmt, month, games, wins in rows:
         f = _fmt_of(fmt)
+        upg_xws = canonical_upgrade_xws(upg_xws, ds)
         games = int(games or 0)
         wins = int(wins or 0)
         has_game = games > 0
@@ -161,6 +163,7 @@ def build_snapshot(ds: DataSource) -> dict:
         games = int(games or 0)
         wins = int(wins or 0)
         ids = combo.split("|") if combo else []
+        ids = [canonical_upgrade_xws(uid, ds) for uid in ids]
         ids.sort()
         key = "|".join(ids)
         bucket = config_by_pilot[f][pilot_xws]

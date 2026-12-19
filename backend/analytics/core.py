@@ -12,7 +12,11 @@ from ..database import engine
 from ..list_index import list_pilot_upgrades_cte, list_pilots_cte
 from ..models import PlayerStanding, Tournament
 from ..utils.xwing_data.pilots import load_all_pilots
-from ..utils.xwing_data.upgrades import load_all_upgrades
+from ..utils.xwing_data.upgrades import (
+    canonical_upgrade_xws,
+    load_all_upgrades,
+    upgrade_xws_variants,
+)
 from ..data_structures.factions import Faction
 from ..data_structures.data_source import DataSource
 from .filters import filter_query, get_active_formats, apply_tournament_filters
@@ -731,14 +735,14 @@ def aggregate_card_stats(
             "(jsonb_typeof(sp->'upgrades') = 'object' AND "
             "EXISTS (SELECT 1 FROM jsonb_each(sp->'upgrades') e, "
             "jsonb_array_elements_text(e.value) u "
-            "WHERE jsonb_typeof(e.value) = 'array' AND u = :filter_upgrade_id)) "
+            "WHERE jsonb_typeof(e.value) = 'array' AND u = ANY(:filter_upgrade_ids))) "
             "OR "
             "(jsonb_typeof(sp->'upgrades') = 'array' AND "
             "EXISTS (SELECT 1 FROM jsonb_array_elements_text(sp->'upgrades') u "
-            "WHERE u = :filter_upgrade_id))"
+            "WHERE u = ANY(:filter_upgrade_ids)))"
             ")"
         )
-        params["filter_upgrade_id"] = filter_upgrade_id
+        params["filter_upgrade_ids"] = list(upgrade_xws_variants(filter_upgrade_id))
 
     where_clauses.append("(NOT t.is_team_event OR ps.is_team_member)")
 
@@ -797,15 +801,27 @@ def aggregate_card_stats(
     # Map SQL results back into the stats dict (no DB connection needed).
     for row in result:
         card_xws = row[0]
+        if mode == "upgrades":
+            # SQL groups by raw stored ids; fold alias spellings back onto the
+            # source-canonical catalog key and add counts across alias rows.
+            card_xws = canonical_upgrade_xws(card_xws, data_source)
         if not card_xws or card_xws not in stats:
             continue
         s = stats[card_xws]
-        s["entries_count"] = int(row[1] or 0)
-        s["wins"] = int(row[2] or 0)
-        s["games_count"] = int(row[3] or 0)
-        s["different_lists_count"] = int(row[4] or 0)
-        s["list_count"] = int(row[4] or 0)
-        s["squadron_count"] = int(row[5] or 0)
+        if mode == "upgrades":
+            s["entries_count"] = s.get("entries_count", 0) + int(row[1] or 0)
+            s["wins"] = s.get("wins", 0) + int(row[2] or 0)
+            s["games_count"] = s.get("games_count", 0) + int(row[3] or 0)
+            s["different_lists_count"] = s.get("different_lists_count", 0) + int(row[4] or 0)
+            s["list_count"] = s.get("list_count", 0) + int(row[4] or 0)
+            s["squadron_count"] = s.get("squadron_count", 0) + int(row[5] or 0)
+        else:
+            s["entries_count"] = int(row[1] or 0)
+            s["wins"] = int(row[2] or 0)
+            s["games_count"] = int(row[3] or 0)
+            s["different_lists_count"] = int(row[4] or 0)
+            s["list_count"] = int(row[4] or 0)
+            s["squadron_count"] = int(row[5] or 0)
         s.pop("_signatures", None)
 
     # Any catalog entries that weren't touched by the SQL still hold a

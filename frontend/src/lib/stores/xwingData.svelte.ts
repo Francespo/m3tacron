@@ -285,6 +285,32 @@ class XwingDataStore {
             };
         }
 
+        // Alias fallbacks: builders emit bare `garsaxon` for the Gar Saxon
+        // crew upgrade while XWA stores the crew as `garsaxon-crew` (the bare
+        // id is the pilot there). Also try the generic `-crew` suffix on
+        // either spelling when that candidate exists in the manifest.
+        const aliasCandidates = new Set<string>();
+        if (xws === 'garsaxon' || cleanId === 'garsaxon') aliasCandidates.add('garsaxon-crew');
+        if (xws === 'garsaxon-crew' || cleanId === 'garsaxon-crew') aliasCandidates.add('garsaxon');
+        if (cleanId.endsWith('-crew')) {
+            aliasCandidates.add(cleanId.slice(0, -'-crew'.length));
+        } else if (cleanId) {
+            aliasCandidates.add(`${cleanId}-crew`);
+        }
+        if (xws.endsWith('-crew')) {
+            aliasCandidates.add(xws.slice(0, -'-crew'.length));
+        } else if (xws) {
+            aliasCandidates.add(`${xws}-crew`);
+        }
+        for (const candidate of aliasCandidates) {
+            if (candidate && d.upgrades[candidate]) {
+                return {
+                    ...d.upgrades[candidate],
+                    xws
+                };
+            }
+        }
+
         return null;
     }
 
