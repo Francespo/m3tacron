@@ -1,20 +1,28 @@
 <script lang="ts">
 	import type { BuildCatalog, CatalogPilot, SquadDocument } from '$lib/build/types';
-	import { FACTION_LABELS, getFactionColor } from '$lib/data/factions';
+	import { FACTION_LABELS } from '$lib/data/factions';
 	import FactionIcon from '$lib/components/FactionIcon.svelte';
 	import StatIcon from '$lib/components/StatIcon.svelte';
 	import Toggle from '$lib/components/Toggle.svelte';
+	import BuildGameText from '$lib/components/build/BuildGameText.svelte';
 	import { collection } from '$lib/build/collection.svelte';
 	import { squadNameCounts } from '$lib/build/rules';
+	import { pilotArtwork } from '$lib/build/cards';
 
 	let {
 		catalog,
 		squad,
-		onAddPilot,
+		mode = 'add',
+		replaceIndex = null,
+		onSelect,
+		onClose,
 	}: {
 		catalog: BuildCatalog;
 		squad: SquadDocument;
-		onAddPilot: (pilotId: string) => void;
+		mode?: 'add' | 'replace';
+		replaceIndex?: number | null;
+		onSelect: (pilotId: string) => void;
+		onClose: () => void;
 	} = $props();
 
 	let search = $state('');
@@ -27,9 +35,19 @@
 	let loadoutMin = $state('');
 	let sortBy = $state<'name' | 'cost-desc' | 'cost-asc' | 'initiative-desc' | 'loadout-desc'>('name');
 	let showFilters = $state(false);
+	let previewId = $state<string | null>(null);
 
 	const effectiveFaction = $derived(squad.faction || browseFaction);
-	const counts = $derived(squadNameCounts(catalog, squad));
+	const counts = $derived.by(() => {
+		if (replaceIndex !== null && replaceIndex !== undefined) {
+			const trimmed = {
+				...squad,
+				pilots: squad.pilots.filter((_, index) => index !== replaceIndex),
+			};
+			return squadNameCounts(catalog, trimmed);
+		}
+		return squadNameCounts(catalog, squad);
+	});
 
 	function normalizeName(name: string): string {
 		return String(name || '')
@@ -39,6 +57,12 @@
 	}
 
 	function limitStatus(pilot: CatalogPilot): { blocked: boolean; reason: string } {
+		if (
+			mode === 'add' &&
+			squad.pilots.length >= Number(catalog.rules?.max_ships ?? 8)
+		) {
+			return { blocked: true, reason: 'Max ships' };
+		}
 		const entry = counts.get(normalizeName(pilot.name || pilot.id));
 		const newCount = (entry?.count ?? 0) + 1;
 		const limitedCaps = [pilot.limited ?? 0, entry?.limitedCap ?? 0].filter((n) => n > 0);
@@ -57,12 +81,12 @@
 	const shipOptions = $derived.by(() => {
 		const ships = Object.values(catalog.ships ?? {});
 		const list = ships.filter(
-			(s) => effectiveFaction === 'all' || (s.factions ?? []).includes(effectiveFaction),
+			(ship) => effectiveFaction === 'all' || (ship.factions ?? []).includes(effectiveFaction),
 		);
 		return list.sort((a, b) => a.name.localeCompare(b.name));
 	});
 
-	const filteredPilots = $derived.by(() => {
+	const candidateRows = $derived.by(() => {
 		const q = search.trim().toLowerCase();
 		const minI = initMin === '' ? null : Number(initMin);
 		const maxI = initMax === '' ? null : Number(initMax);
@@ -83,8 +107,11 @@
 				const hay = [
 					pilot.name,
 					pilot.ship_name,
+					pilot.ship,
 					pilot.caption,
 					pilot.ability,
+					pilot.ship_ability?.name,
+					pilot.ship_ability?.text,
 					(pilot.keywords ?? []).join(' '),
 				]
 					.join(' ')
@@ -114,30 +141,50 @@
 			default:
 				list = [...list].sort((a, b) => a.name.localeCompare(b.name));
 		}
-		return list;
+		return list.map((pilot) => {
+			const limit = limitStatus(pilot);
+			return { pilot, blocked: limit.blocked, reason: limit.reason };
+		});
 	});
 
+	const previewRow = $derived(
+		candidateRows.find((row) => row.pilot.id === previewId) ??
+			candidateRows.find((row) => !row.blocked) ??
+			candidateRows[0] ??
+			null,
+	);
+	const previewPilot = $derived(previewRow?.pilot ?? null);
+
+	function selectPilot(pilot: CatalogPilot) {
+		if (limitStatus(pilot).blocked) return;
+		onSelect(pilot.id);
+	}
+
 	const inputClass =
-		'w-full bg-black border border-border-dark rounded-md px-2.5 py-2 text-sm text-primary placeholder:text-secondary/50 focus:outline-none focus:border-primary/60';
+		'w-full bg-black border border-border-dark rounded-md px-2.5 py-2 text-xs text-primary placeholder:text-secondary/50 focus:outline-none focus:border-white/50';
 </script>
 
-<div class="flex flex-col min-h-0 h-full">
-	<div class="shrink-0 p-3 border-b border-border-dark space-y-3">
-		<div class="flex items-center justify-between gap-2">
-			<div>
-				<h2 class="text-sm font-mono font-bold tracking-widest uppercase text-primary">Catalog</h2>
-				<p class="text-[10px] font-mono text-secondary/70">
-					{filteredPilots.length} pilots · Standard XWA
+<div class="flex h-full min-h-0 max-h-full flex-col bg-terminal-panel">
+	<div class="shrink-0 border-b border-border-dark p-3 space-y-2.5">
+		<div class="flex items-start justify-between gap-2">
+			<div class="min-w-0">
+				<p class="text-[10px] font-mono uppercase tracking-[0.16em] text-secondary/70">
+					{mode === 'replace' ? 'Swap pilot' : 'Add ship'}
 				</p>
+				<div class="mt-0.5 flex items-baseline gap-2">
+					<span class="text-sm font-sans font-bold text-primary">Pilot catalog</span>
+					<span class="text-[10px] font-mono text-secondary/60">
+						{candidateRows.length} pilots · Standard XWA
+					</span>
+				</div>
 			</div>
 			<button
 				type="button"
-				onclick={() => (showFilters = !showFilters)}
-				class="px-2.5 py-1.5 text-[11px] font-mono rounded-md border transition-colors {showFilters
-					? 'border-primary/50 text-primary bg-white/5'
-					: 'border-border-dark text-secondary hover:text-primary hover:border-primary/40'}"
+				onclick={onClose}
+				class="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-md border border-border-dark text-secondary hover:text-primary hover:border-white/40"
+				aria-label="Close pilot picker"
 			>
-				Filters
+				×
 			</button>
 		</div>
 
@@ -149,20 +196,20 @@
 			aria-label="Search pilots"
 		/>
 
-		<div class="flex items-center justify-between gap-2">
-			<label class="flex items-center gap-2 text-[11px] font-mono text-secondary select-none">
-				<Toggle
-					checked={collection.ownedOnly}
-					onchange={(e) => collection.setOwnedOnly((e.target as HTMLInputElement).checked)}
-					ariaLabel="Owned only"
-					size="xs"
-				/>
-				<span>Owned only</span>
-				<span class="text-secondary/50">({collection.ownedCount('pilot')})</span>
-			</label>
+		<div class="flex flex-wrap items-center gap-1.5">
+			<button
+				type="button"
+				onclick={() => collection.setOwnedOnly(!collection.ownedOnly)}
+				aria-pressed={collection.ownedOnly}
+				class="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] font-mono transition-colors {collection.ownedOnly
+					? 'border-white/50 bg-white/10 text-primary'
+					: 'border-border-dark text-secondary hover:text-primary hover:border-white/35'}"
+			>
+				Owned only ({collection.ownedCount('pilot')})
+			</button>
 			<select
 				bind:value={sortBy}
-				class="bg-black border border-border-dark rounded-md px-2 py-1 text-[11px] font-mono text-secondary focus:outline-none focus:border-primary/60"
+				class="bg-black border border-border-dark rounded px-2 py-1 text-[10px] font-mono text-secondary focus:outline-none focus:border-white/50"
 				aria-label="Sort pilots"
 			>
 				<option value="name">A–Z</option>
@@ -171,13 +218,60 @@
 				<option value="initiative-desc">Initiative ↓</option>
 				<option value="loadout-desc">Loadout ↓</option>
 			</select>
+			<button
+				type="button"
+				onclick={() => (showFilters = !showFilters)}
+				class="inline-flex items-center rounded border px-2 py-1 text-[10px] font-mono transition-colors {showFilters
+					? 'border-white/50 bg-white/10 text-primary'
+					: 'border-border-dark text-secondary hover:text-primary hover:border-white/35'}"
+			>
+				Filters
+			</button>
 		</div>
+
+		{#if !squad.faction}
+			<div class="flex flex-wrap gap-1.5">
+				<button
+					type="button"
+					onclick={() => (browseFaction = 'all')}
+					class="px-2 py-1 rounded-md text-[10px] font-mono border transition-colors {browseFaction === 'all'
+						? 'border-white/50 text-primary bg-white/10'
+						: 'border-border-dark text-secondary hover:text-primary hover:border-white/30'}"
+				>
+					ALL
+				</button>
+				{#each catalog.factions as faction (faction.xws)}
+					<button
+						type="button"
+						onclick={() => (browseFaction = faction.xws)}
+						class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono border transition-colors {browseFaction === faction.xws
+							? 'border-white/50 text-primary bg-white/10'
+							: 'border-border-dark text-secondary hover:text-primary hover:border-white/30'}"
+						title={faction.name}
+					>
+						<FactionIcon faction={faction.xws} size="xs" />
+						<span>{faction.name.split(' ')[0].toUpperCase()}</span>
+					</button>
+				{/each}
+			</div>
+		{:else}
+			<div class="flex items-center gap-2 px-2 py-1.5 rounded-md border border-border-dark bg-black/40">
+				<FactionIcon faction={squad.faction} size="sm" />
+				<span class="text-[11px] font-mono text-secondary">
+					{FACTION_LABELS[squad.faction] ?? squad.faction}
+				</span>
+				<span class="ml-auto text-[10px] font-mono text-secondary/50 uppercase">Locked</span>
+			</div>
+		{/if}
 
 		{#if showFilters}
 			<div class="grid grid-cols-2 gap-2 pt-1">
 				<label class="col-span-2 flex flex-col gap-1 text-[10px] font-mono uppercase tracking-wider text-secondary">
 					Ship
-					<select bind:value={shipFilter} class="bg-black border border-border-dark rounded-md px-2 py-1.5 text-xs font-sans text-primary focus:outline-none focus:border-primary/60">
+					<select
+						bind:value={shipFilter}
+						class="bg-black border border-border-dark rounded-md px-2 py-1.5 text-xs font-sans text-primary focus:outline-none focus:border-white/50"
+					>
 						<option value="all">All ships</option>
 						{#each shipOptions as ship (ship.xws)}
 							<option value={ship.xws}>{ship.name}</option>
@@ -220,138 +314,162 @@
 				</button>
 			</div>
 		{/if}
+	</div>
 
-		{#if !squad.faction}
-			<div class="flex flex-wrap gap-1.5">
-				<button
-					type="button"
-					onclick={() => (browseFaction = 'all')}
-					class="px-2 py-1 rounded-md text-[10px] font-mono border transition-colors {browseFaction === 'all'
-						? 'border-primary/60 text-primary bg-white/5'
-						: 'border-border-dark text-secondary hover:text-primary'}"
-				>
-					ALL
-				</button>
-				{#each catalog.factions as faction (faction.xws)}
+	<div class="shrink-0 max-h-[52%] overflow-y-auto custom-scrollbar p-3 pb-2">
+		{#if previewPilot}
+			<div class="rounded-lg border border-white/12 bg-black overflow-hidden" aria-live="polite">
+				{#if pilotArtwork(previewPilot)}
+					<img
+						src={pilotArtwork(previewPilot)}
+						alt="{previewPilot.name} artwork"
+						class="w-full aspect-[738/310] object-cover object-center display-block border-b border-white/10"
+						loading="lazy"
+					/>
+				{:else}
+					<div class="w-full h-24 bg-white/[0.03] flex items-center justify-center border-b border-white/10">
+						<StatIcon type={previewPilot.ship} size="2.25rem" color="rgba(255,255,255,0.5)" isShip={true} />
+					</div>
+				{/if}
+				<div class="p-2.5 space-y-2">
+					<div class="flex items-start justify-between gap-2">
+						<div class="min-w-0">
+							<h3 class="flex items-start gap-1.5 text-sm font-sans font-bold text-primary leading-tight break-words">
+								<span class="min-w-0 break-words">{previewPilot.name}</span>
+								<FactionIcon faction={previewPilot.faction} size="xs" className="shrink-0 mt-0.5" />
+							</h3>
+							<p class="mt-0.5 text-[10px] font-mono text-secondary/70 break-words">
+								{previewPilot.ship_name || previewPilot.ship} · I{previewPilot.initiative ?? 0}
+								{#if previewPilot.loadout}· LV {previewPilot.loadout}{/if}
+							</p>
+						</div>
+						<div class="shrink-0 flex flex-col items-end gap-1">
+							<span class="rounded border border-white/35 bg-black px-1.5 py-0.5 text-[10px] font-mono font-bold text-primary">
+								{previewPilot.cost} pts
+							</span>
+							{#if previewPilot.is_standard_loadout}
+								<span class="rounded border border-white/20 px-1 py-0.5 text-[9px] font-mono text-secondary">
+									STD LOADOUT
+								</span>
+							{/if}
+						</div>
+					</div>
+
+					{#if previewPilot.ability}
+						<BuildGameText
+							text={previewPilot.ability}
+							className="block text-xs leading-relaxed text-primary/90"
+						/>
+					{/if}
+					{#if previewPilot.ship_ability?.text}
+						<div class="rounded border border-border-dark bg-white/[0.02] px-2 py-1.5">
+							<p class="text-[10px] font-mono uppercase tracking-wider text-secondary/60">
+								{previewPilot.ship_ability.name || 'Ship ability'}
+							</p>
+							<BuildGameText
+								text={previewPilot.ship_ability.text}
+								className="mt-0.5 block text-[11px] leading-relaxed text-secondary"
+							/>
+						</div>
+					{/if}
+
+					<div class="flex items-center justify-between gap-2">
+						<label class="flex items-center gap-1.5 text-[10px] font-mono text-secondary select-none cursor-pointer">
+							<Toggle
+								checked={collection.isOwned('pilot', previewPilot.id)}
+								onchange={(e) => collection.toggleOwned('pilot', previewPilot.id, e)}
+								ariaLabel={`Owned: ${previewPilot.name}`}
+								size="xs"
+							/>
+							<span>Owned</span>
+						</label>
+						{#if previewRow}
+							<span class="text-[10px] font-mono text-secondary/50 truncate">
+								{previewRow.blocked ? previewRow.reason : `I${previewPilot.initiative ?? 0} · ${previewPilot.faction}`}
+							</span>
+						{/if}
+					</div>
+
 					<button
 						type="button"
-						onclick={() => (browseFaction = faction.xws)}
-						class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono border transition-colors {browseFaction === faction.xws
-							? 'border-primary/60 text-primary bg-white/5'
-							: 'border-border-dark text-secondary hover:text-primary'}"
-						title={faction.name}
+						disabled={Boolean(previewRow?.blocked)}
+						onclick={() => selectPilot(previewPilot)}
+						class="w-full px-2.5 py-2 rounded-md text-xs font-mono font-bold border transition-colors {previewRow?.blocked
+							? 'border-border-dark text-secondary/40 bg-black cursor-not-allowed'
+							: 'border-white bg-white text-black hover:bg-white/90'}"
+						title={previewRow?.reason || (mode === 'replace' ? 'Swap pilot' : 'Add ship to squad')}
 					>
-						<FactionIcon faction={faction.xws} size="xs" />
-						<span class="hidden xl:inline">{faction.name.split(' ')[0].toUpperCase()}</span>
+						{mode === 'replace' ? 'Swap pilot' : 'Add to squad'}
 					</button>
-				{/each}
-			</div>
-		{:else}
-			<div class="flex items-center gap-2 px-2 py-1.5 rounded-md border border-border-dark bg-black/40">
-				<FactionIcon faction={squad.faction} size="sm" />
-				<span class="text-[11px] font-mono text-secondary">
-					{FACTION_LABELS[squad.faction] ?? squad.faction}
-				</span>
-				<span class="ml-auto text-[10px] font-mono text-secondary/60 uppercase">Locked</span>
+				</div>
 			</div>
 		{/if}
 	</div>
 
-	<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-2">
-		{#if filteredPilots.length === 0}
-			<div class="text-center py-10 px-4">
-				<p class="text-sm text-secondary font-mono">No pilots match these filters.</p>
-				{#if collection.ownedOnly}
-					<button
-						type="button"
-						onclick={() => collection.setOwnedOnly(false)}
-						class="mt-3 px-3 py-1.5 text-xs font-mono border border-border-dark rounded-md text-secondary hover:text-primary"
-					>
-						Show all pilots
-					</button>
-				{/if}
-			</div>
-		{/if}
-		{#each filteredPilots as pilot (pilot.id)}
-			{@const limit = limitStatus(pilot)}
-			{@const owned = collection.isOwned('pilot', pilot.id)}
-			<div
-				class="flex items-center gap-2.5 p-2.5 rounded-lg border border-border-dark bg-terminal-panel hover:border-primary/30 transition-colors"
-				style="border-left: 3px solid {getFactionColor(pilot.faction)}"
-			>
-				<div class="w-12 h-12 rounded-md bg-black border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-					{#if pilot.image}
-						<img
-							src={pilot.image}
-							alt={pilot.name}
-							class="w-full h-full object-contain"
-							loading="lazy"
-						/>
-					{:else}
-						<StatIcon type={pilot.ship} size="1.5rem" color="rgba(255,255,255,0.35)" isShip={true} />
+	<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-3 space-y-1.5">
+		<div class="space-y-1.5" role="list" aria-label="Available pilots">
+			{#if candidateRows.length === 0}
+				<div class="text-center py-8 px-4">
+					<p class="text-sm text-secondary font-mono">No pilots match these filters.</p>
+					{#if collection.ownedOnly}
+						<button
+							type="button"
+							onclick={() => collection.setOwnedOnly(false)}
+							class="mt-3 px-3 py-1.5 text-xs font-mono border border-border-dark rounded-md text-secondary hover:text-primary"
+						>
+							Show all pilots
+						</button>
 					{/if}
 				</div>
-				<div class="min-w-0 flex-1">
-					<div class="flex items-center gap-1.5 min-w-0">
-						<span class="text-sm font-sans font-semibold text-primary truncate" title={pilot.name}>
-							{pilot.name}
-						</span>
-						<FactionIcon faction={pilot.faction} size="xs" className="shrink-0" />
-					</div>
-					<p class="text-[11px] font-mono text-secondary truncate" title={pilot.ship_name}>
-						{pilot.ship_name || pilot.ship}
-						<span class="text-secondary/50"> · I{pilot.initiative ?? 0}</span>
-					</p>
-					<div class="mt-1 flex flex-wrap items-center gap-1">
-						<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 text-[10px] font-mono font-bold">
-							{pilot.cost} PTS
-						</span>
-						<span class="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 text-[10px] font-mono font-bold">
-							LV {pilot.loadout ?? 0}
-						</span>
-						{#if pilot.is_standard_loadout}
-							<span class="px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-300 border border-sky-500/25 text-[10px] font-mono">
-								STD LOADOUT
-							</span>
-						{/if}
-						{#if (pilot.limited ?? 0) > 0}
-							<span class="px-1.5 py-0.5 rounded bg-white/5 text-secondary border border-border-dark text-[10px] font-mono">
-								LIM {pilot.limited}
-							</span>
-						{/if}
-						{#if (pilot.restricted ?? 0) > 0}
-							<span class="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/25 text-[10px] font-mono">
-								REST {pilot.restricted}
-							</span>
-						{/if}
-					</div>
-				</div>
-				<div class="flex flex-col items-end gap-1.5 shrink-0">
-					<label
-						class="flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider text-secondary cursor-pointer"
-						title="Mark as owned in your collection"
-					>
-						<Toggle
-							checked={owned}
-							onchange={(e) => collection.toggleOwned('pilot', pilot.id, e)}
-							ariaLabel={`Owned: ${pilot.name}`}
-							size="xs"
-						/>
-						<span>Own</span>
-					</label>
+			{/if}
+			{#each candidateRows as row (row.pilot.id)}
+				{@const active = previewRow?.pilot.id === row.pilot.id}
+				<div onmouseenter={() => (previewId = row.pilot.id)} role="listitem">
 					<button
 						type="button"
-						onclick={() => onAddPilot(pilot.id)}
-						disabled={limit.blocked || (squad.faction !== '' && squad.faction !== pilot.faction)}
-						class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold border transition-colors {limit.blocked
-							? 'border-border-dark text-secondary/50 bg-black cursor-not-allowed'
-							: 'border-primary/50 text-primary bg-white/5 hover:bg-white/10 active:bg-white/15'}"
-						title={limit.blocked ? limit.reason : `Add ${pilot.name}`}
+						disabled={row.blocked}
+						onfocus={() => (previewId = row.pilot.id)}
+						onclick={() => (previewId = row.pilot.id)}
+						aria-label={`${row.pilot.name}, ${row.pilot.cost} points${row.blocked ? ', unavailable' : ''}`}
+						title={row.reason || row.pilot.name}
+						class="w-full flex items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors {row.blocked
+							? 'border-border-dark/60 bg-black/20 opacity-35 grayscale cursor-not-allowed'
+							: active
+								? 'border-white/45 bg-white/[0.07]'
+								: 'border-[#1c1c1c] bg-black/30 hover:border-white/25 hover:bg-white/[0.03]'}"
 					>
-						{limit.blocked ? limit.reason : '+ Add'}
+						<FactionIcon faction={row.pilot.faction} size="sm" className="shrink-0" />
+						<StatIcon
+							type={row.pilot.ship}
+							size="1rem"
+							color="rgba(255,255,255,0.6)"
+							isShip={true}
+							className="shrink-0"
+						/>
+						<span class="min-w-0 flex-1">
+							<span class="block text-xs font-sans font-semibold text-primary leading-tight break-words">
+								{row.pilot.name}
+							</span>
+							<span class="mt-0.5 block text-[10px] font-mono text-secondary/65 truncate">
+								{row.pilot.ship_name || row.pilot.ship} · I{row.pilot.initiative ?? 0}
+							</span>
+						</span>
+						<span class="shrink-0 text-right">
+							<span class="block rounded border border-white/25 bg-black px-1 py-0.5 text-[9px] font-mono text-primary">
+								{row.pilot.cost} pts
+							</span>
+							<span class="mt-0.5 block text-[9px] font-mono text-secondary/50">
+								LV {row.pilot.loadout ?? 0}
+							</span>
+						</span>
 					</button>
 				</div>
-			</div>
-		{/each}
+			{/each}
+		</div>
+
+		<div class="flex items-center justify-between gap-2 pt-1 text-[10px] font-mono text-secondary/50">
+			<span>{candidateRows.filter((row) => !row.blocked).length} legal · hover a row for artwork</span>
+			<span>{previewPilot ? previewPilot.name : ''}</span>
+		</div>
 	</div>
 </div>

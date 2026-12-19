@@ -4,23 +4,39 @@
 	import ErrorPanel from '$lib/components/ErrorPanel.svelte';
 	import ContentLoader from '$lib/components/ContentLoader.svelte';
 	import FactionIcon from '$lib/components/FactionIcon.svelte';
+	import Toggle from '$lib/components/Toggle.svelte';
 	import BuildCatalogPanel from '$lib/components/build/BuildCatalog.svelte';
 	import BuildPilotRow from '$lib/components/build/BuildPilotRow.svelte';
 	import BuildUpgradePicker from '$lib/components/build/BuildUpgradePicker.svelte';
 	import BuildExportModal from '$lib/components/build/BuildExportModal.svelte';
 	import BuildObstacles from '$lib/components/build/BuildObstacles.svelte';
+	import BuildGameText from '$lib/components/build/BuildGameText.svelte';
 	import { collection } from '$lib/build/collection.svelte';
 	import { validateSquad } from '$lib/build/rules';
 	import { BUILD_FORMAT_STANDARD_XWA, SQUAD_SCHEMA } from '$lib/build/types';
 	import type {
 		BuildCatalog,
 		BuildConfig,
-		CatalogUpgrade,
+		CatalogObstacle,
 		PickerRequest,
 		SquadDocument,
 	} from '$lib/build/types';
+	import { formatSquadText, toXws } from '$lib/build/codec';
+	import { buildYasbUrl, INFINITE_ARENAS_PRINTER_URL } from '$lib/build/yasb';
+	import { writeClipboard } from '$lib/build/clipboard';
+	import { suggestPilotLoadout } from '$lib/build/suggest';
+	import { pilotArtwork, pilotEffectText, pilotImage } from '$lib/build/cards';
 
 	let { data }: { data: any } = $props();
+
+	type InspectorState =
+		| {
+				kind: 'upgrade';
+				pilotIndex: number;
+				slotFilter?: string;
+				replace?: { slotKey: string; uid: string; itemIndex: number };
+		  }
+		| { kind: 'pilot'; mode: 'add' | 'replace'; replaceIndex?: number };
 
 	const catalog = $derived((data.catalog ?? null) as BuildCatalog | null);
 	const config = $derived((data.config ?? null) as BuildConfig | null);
@@ -63,11 +79,40 @@
 	let squad = $state<SquadDocument>(untrack(() => cloneInitial(data.initialSquad ?? null)));
 	let notice = $state(untrack(() => data.initialNotice || ''));
 	let showExport = $state(false);
-	let mobileCatalogOpen = $state(false);
-	let pickerRequest = $state<PickerRequest | null>(null);
+	let exportTab = $state<'share' | 'import'>('share');
+	let showObstacles = $state(false);
+	let inspector = $state<InspectorState | null>(null);
+	let selectedPilotIndex = $state(0);
+	let isDesktop = $state(true);
+	let mainEl: HTMLElement | null = $state(null);
 
 	$effect(() => {
 		collection.ensureLoaded();
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const query = window.matchMedia('(min-width: 1024px)');
+		const update = () => (isDesktop = query.matches);
+		update();
+		query.addEventListener('change', update);
+		return () => query.removeEventListener('change', update);
+	});
+
+	$effect(() => {
+		const maxIndex = Math.max(0, squad.pilots.length - 1);
+		if (selectedPilotIndex > maxIndex) selectedPilotIndex = maxIndex;
+		if (selectedPilotIndex < 0) selectedPilotIndex = 0;
+		if (inspector?.kind === 'upgrade' && inspector.pilotIndex >= squad.pilots.length) {
+			inspector = null;
+		}
+		if (
+			inspector?.kind === 'pilot' &&
+			inspector.mode === 'replace' &&
+			(inspector.replaceIndex ?? -1) >= squad.pilots.length
+		) {
+			inspector = null;
+		}
 	});
 
 	const validation = $derived(catalog ? validateSquad(squad, catalog) : null);
@@ -76,19 +121,28 @@
 	const points = $derived(validation?.points ?? 0);
 	const remaining = $derived(validation?.remaining_points ?? budget - points);
 	const shipCount = $derived(validation?.ship_count ?? squad.pilots.length);
-	const minShips = $derived(validation?.min_ships ?? catalog?.rules?.min_ships ?? 3);
 	const maxShips = $derived(validation?.max_ships ?? catalog?.rules?.max_ships ?? 8);
-	const totalLoadoutSpent = $derived(
-		(validation?.pilots ?? []).reduce((sum, pilot) => sum + pilot.loadout_spent, 0),
-	);
-	const totalLoadoutCap = $derived(
-		(validation?.pilots ?? []).reduce((sum, pilot) => sum + pilot.loadout_cap, 0),
+	const requiredObstacles = $derived(catalog?.rules?.obstacles_required ?? 3);
+
+	const selectedObstacles = $derived.by(() => {
+		const map = new Map<string, CatalogObstacle>(
+			(catalog?.obstacles ?? []).map((obstacle) => [obstacle.id, obstacle]),
+		);
+		const selected = squad.obstacles ?? [];
+		return selected.map((id, index) => ({
+			id,
+			name: map.get(id)?.name || id,
+			index,
+		}));
+	});
+	const obstacleIssues = $derived(
+		(validation?.errors ?? []).filter(
+			(issue) => issue.path?.startsWith('obstacles') || issue.code.includes('obstacle'),
+		),
 	);
 	const globalErrors = $derived(
 		(validation?.errors ?? []).filter(
-			(error) =>
-				(error.pilot_index === null || error.pilot_index === undefined) &&
-				!error.path?.startsWith('obstacles'),
+			(error) => error.pilot_index === null || error.pilot_index === undefined,
 		),
 	);
 	const draftOnlyErrors = $derived.by(() => {
@@ -106,31 +160,136 @@
 		validation?.legal
 			? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
 			: draftOnlyErrors
-				? 'bg-amber-500/10 text-amber-300 border-amber-500/35'
+				? 'bg-white/5 text-secondary border-white/25'
 				: 'bg-red-500/10 text-red-300 border-red-500/35',
 	);
+
+	const selectedPilotCard = $derived.by(() => {
+		const pilot = squad.pilots[selectedPilotIndex];
+		return pilot && catalog ? catalog.pilots?.[pilot.id] ?? null : null;
+	});
+	const activeSlotFilter = $derived(
+		inspector?.kind === 'upgrade' && inspector.pilotIndex === selectedPilotIndex
+			? inspector.slotFilter ?? ''
+			: '',
+	);
+
+	const yasb = $derived.by(() => {
+		if (!catalog) return { url: '', error: '' };
+		try {
+			return { url: buildYasbUrl(squad, catalog), error: '' };
+		} catch (error) {
+			return { url: '', error: error instanceof Error ? error.message : String(error) };
+		}
+	});
+	const xwsJson = $derived(catalog ? JSON.stringify(toXws(squad, catalog), null, 2) : '');
+	const readableText = $derived(
+		catalog && validation ? formatSquadText(squad, catalog, validation) : '',
+	);
+
+	function openExport(tab: 'share' | 'import') {
+		exportTab = tab;
+		showExport = true;
+	}
+
+	function scrollMainTop() {
+		if (typeof requestAnimationFrame === 'undefined') return;
+		requestAnimationFrame(() => mainEl?.scrollTo({ top: 0 }));
+	}
+
+	function scrollPilotIntoView(index: number) {
+		if (typeof requestAnimationFrame === 'undefined') return;
+		requestAnimationFrame(() => {
+			const target = mainEl?.querySelector<HTMLElement>(`[data-pilot-index="${index}"]`);
+			target?.scrollIntoView({ block: 'nearest' });
+		});
+	}
+
+	function openAddPilot() {
+		inspector = { kind: 'pilot', mode: 'add' };
+	}
+
+	function openSwapPilot(index: number) {
+		selectedPilotIndex = index;
+		inspector = { kind: 'pilot', mode: 'replace', replaceIndex: index };
+	}
+
+	function openUpgradePicker(request: PickerRequest) {
+		selectedPilotIndex = request.pilotIndex;
+		inspector = {
+			kind: 'upgrade',
+			pilotIndex: request.pilotIndex,
+			slotFilter: request.slotFilter,
+			replace: request.replace,
+		};
+	}
+
+	function selectPilot(index: number) {
+		selectedPilotIndex = index;
+		inspector = null;
+	}
 
 	function addPilot(pilotId: string) {
 		if (!catalog) return;
 		const card = catalog.pilots?.[pilotId];
 		if (!card) return;
 		if (squad.faction && card.faction !== squad.faction) return;
+		const newIndex = squad.pilots.length;
 		squad = {
 			...squad,
 			faction: squad.faction || card.faction,
-			pilots: [
-				...squad.pilots,
-				{ id: card.id, ship: card.ship, upgrades: {} },
-			],
+			pilots: [...squad.pilots, { id: card.id, ship: card.ship, upgrades: {} }],
 		};
-		if (mobileCatalogOpen) mobileCatalogOpen = false;
+		selectedPilotIndex = newIndex;
+		inspector = null;
+		scrollPilotIntoView(newIndex);
+	}
+
+	function handlePilotPickerSelect(pilotId: string) {
+		if (!catalog || inspector?.kind !== 'pilot') return;
+		const card = catalog.pilots?.[pilotId];
+		if (!card) return;
+		if (inspector.mode === 'replace' && inspector.replaceIndex !== undefined) {
+			const index = inspector.replaceIndex;
+			squad = {
+				...squad,
+				pilots: squad.pilots.map((pilot, idx) =>
+					idx === index ? { id: card.id, ship: card.ship, upgrades: {} } : pilot,
+				),
+			};
+			selectedPilotIndex = index;
+		} else {
+			if (squad.faction && card.faction !== squad.faction) return;
+			const newIndex = squad.pilots.length;
+			squad = {
+				...squad,
+				faction: squad.faction || card.faction,
+				pilots: [...squad.pilots, { id: card.id, ship: card.ship, upgrades: {} }],
+			};
+			selectedPilotIndex = newIndex;
+			scrollPilotIntoView(newIndex);
+		}
+		inspector = null;
+		notice = '';
 	}
 
 	function removePilot(index: number) {
-		squad = { ...squad, pilots: squad.pilots.filter((_, i) => i !== index) };
-		if (pickerRequest?.pilotIndex === index) pickerRequest = null;
-		else if (pickerRequest && pickerRequest.pilotIndex > index) {
-			pickerRequest = { ...pickerRequest, pilotIndex: pickerRequest.pilotIndex - 1 };
+		const nextPilots = squad.pilots.filter((_, idx) => idx !== index);
+		squad = { ...squad, pilots: nextPilots };
+		if (
+			inspector &&
+			(inspector.kind === 'pilot'
+				? inspector.replaceIndex === index
+				: inspector.pilotIndex === index)
+		) {
+			inspector = null;
+		} else if (inspector?.kind === 'upgrade' && inspector.pilotIndex > index) {
+			inspector = { ...inspector, pilotIndex: inspector.pilotIndex - 1 };
+		}
+		if (selectedPilotIndex === index) {
+			selectedPilotIndex = Math.max(0, Math.min(index, nextPilots.length - 1));
+		} else if (selectedPilotIndex > index) {
+			selectedPilotIndex--;
 		}
 	}
 
@@ -147,14 +306,23 @@
 			return { ...pilot, upgrades };
 		});
 		squad = { ...squad, pilots };
+		if (
+			inspector?.kind === 'upgrade' &&
+			inspector.pilotIndex === pilotIndex &&
+			inspector.replace?.slotKey === slotKey &&
+			inspector.replace?.itemIndex === itemIndex
+		) {
+			inspector = null;
+		}
 	}
 
 	function handleSelectUpgrade(
 		pilotIndex: number,
-		replace: PickerRequest['replace'],
-		card: CatalogUpgrade,
+		replace: PickerRequest['replace'] | null,
+		cardId: string,
 		slotKey: string,
 	) {
+		if (!catalog) return;
 		const pilots = squad.pilots.map((pilot, idx) => {
 			if (idx !== pilotIndex) return pilot;
 			const upgrades: Record<string, string[]> = {};
@@ -168,11 +336,36 @@
 				if (next.length) upgrades[replace.slotKey] = next;
 				else delete upgrades[replace.slotKey];
 			}
-			upgrades[slotKey] = [...(upgrades[slotKey] ?? []), card.id];
+			upgrades[slotKey] = [...(upgrades[slotKey] ?? []), cardId];
 			return { ...pilot, upgrades };
 		});
 		squad = { ...squad, pilots };
-		pickerRequest = null;
+		selectedPilotIndex = pilotIndex;
+		inspector = null;
+	}
+
+	function handleRemoveFromPicker() {
+		if (inspector?.kind !== 'upgrade' || !inspector.replace) return;
+		const { pilotIndex, replace } = inspector;
+		removeUpgrade(pilotIndex, replace.slotKey, replace.itemIndex);
+		inspector = null;
+	}
+
+	function handleInspectorSelect(cardId: string, slotKey: string) {
+		if (inspector?.kind !== 'upgrade') return;
+		handleSelectUpgrade(inspector.pilotIndex, inspector.replace ?? null, cardId, slotKey);
+	}
+
+	function handleSuggestLoadout(index: number) {
+		if (!catalog) return;
+		const result = suggestPilotLoadout(squad, catalog, index, {
+			ownedOnly: collection.ownedOnly,
+			isOwned: (id) => collection.isOwned('upgrade', id),
+		});
+		squad = result.squad;
+		selectedPilotIndex = index;
+		inspector = null;
+		notice = result.message;
 	}
 
 	function changeFaction(event: Event) {
@@ -190,7 +383,9 @@
 			}
 		}
 		squad = { ...squad, faction: next, pilots: [] };
-		pickerRequest = null;
+		inspector = null;
+		selectedPilotIndex = 0;
+		scrollMainTop();
 	}
 
 	function clearRoster() {
@@ -201,7 +396,9 @@
 				: false;
 		if (!confirmed) return;
 		squad = { ...squad, pilots: [] };
-		pickerRequest = null;
+		inspector = null;
+		selectedPilotIndex = 0;
+		scrollMainTop();
 	}
 
 	function toggleObstacle(obstacleId: string) {
@@ -220,13 +417,37 @@
 
 	function handleImport(doc: SquadDocument) {
 		squad = cloneInitial(doc);
-		pickerRequest = null;
+		inspector = null;
+		selectedPilotIndex = 0;
 		notice = '';
+		scrollMainTop();
+	}
+
+	async function copyReadableText() {
+		const ok = await writeClipboard(readableText);
+		notice = ok ? 'Copied readable squad text.' : 'Could not copy readable squad text.';
+	}
+
+	function openInfiniteArenas() {
+		void writeClipboard(xwsJson).then((ok) => {
+			notice = ok
+				? 'XWS copied (including obstacles). On Infinite Arenas, click Import Squad and enable Include Summary Card → Include Obstacles.'
+				: 'Could not copy XWS automatically. Copy XWS from Share / Export, then click Import Squad on Infinite Arenas.';
+		});
 	}
 
 	function factionLabel(xws: string): string {
 		return catalog?.factions.find((f) => f.xws === xws)?.name ?? xws;
 	}
+
+	const inspectorUpgradeKey = $derived.by(() => {
+		if (inspector?.kind !== 'upgrade') return '';
+		return `${inspector.pilotIndex}:${inspector.slotFilter ?? ''}:${inspector.replace?.slotKey ?? ''}:${inspector.replace?.itemIndex ?? ''}:${inspector.replace?.uid ?? ''}`;
+	});
+	const inspectorPilotKey = $derived.by(() => {
+		if (inspector?.kind !== 'pilot') return '';
+		return `${inspector.mode}:${inspector.replaceIndex ?? 'add'}`;
+	});
 </script>
 
 <svelte:head>
@@ -250,282 +471,576 @@
 		{/if}
 	</div>
 {:else}
-	<div class="min-h-screen bg-terminal-bg text-primary">
-		<!-- Header / summary -->
-		<header class="border-b border-border-dark bg-terminal-panel/60">
-			<div class="max-w-[1500px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3">
-				<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-					<div class="min-w-0 w-full sm:w-auto sm:flex-1">
-						<div class="flex flex-wrap items-center gap-2">
-							<h1 class="text-xl sm:text-2xl font-mono font-bold uppercase tracking-tighter leading-none text-primary">
-								Build
-							</h1>
-							<span class="px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300 text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap">
-								{config?.format_info?.label ?? 'XWA Standard (50P)'}
-							</span>
-							<span class="text-[10px] font-mono text-secondary/60 whitespace-nowrap">
-								Points {catalog.points_date}{catalog.version ? ` · ${catalog.version}` : ''}
-							</span>
+	<div class="h-full min-h-0 flex flex-col overflow-hidden bg-terminal-bg text-primary">
+		<!-- Compact tabletop header -->
+		<header class="shrink-0 border-b border-border-dark bg-terminal-bg/95">
+			<div class="max-w-[1500px] mx-auto px-3 sm:px-4 py-2.5 space-y-2">
+				<div class="flex items-start justify-between gap-3">
+					<div class="min-w-0 flex-1">
+						<div class="text-[10px] font-mono uppercase tracking-[0.18em] text-secondary/55">
+							Build <span class="text-secondary/25">/</span> {config?.format_info?.label ?? 'XWA · Standard 50P'}
 						</div>
-						<div class="mt-2 flex flex-col sm:flex-row gap-2">
+						<div class="mt-0.5 flex items-center gap-2 min-w-0">
 							<input
 								type="text"
 								value={squad.name}
 								oninput={(e) => (squad = { ...squad, name: (e.target as HTMLInputElement).value })}
-								placeholder="Squad name (optional)"
-								class="w-full sm:max-w-md bg-transparent border-b border-border-dark focus:border-primary/60 focus:outline-none px-0.5 py-1 text-sm sm:text-base font-sans font-semibold text-primary placeholder:text-secondary/40 placeholder:font-normal"
+								placeholder="Untitled squad"
+								class="min-w-0 flex-1 max-w-xl bg-transparent border-b border-transparent focus:border-white/35 focus:outline-none px-0 py-0.5 text-xl sm:text-2xl font-sans font-bold text-primary placeholder:text-secondary/35"
 								aria-label="Squad name"
 							/>
-							<div class="flex items-center gap-1.5">
-								{#if squad.faction}
-									<FactionIcon faction={squad.faction} size="sm" />
-								{/if}
-								<select
-									value={squad.faction}
-									onchange={changeFaction}
-									class="bg-black border border-border-dark rounded-md px-2 py-1.5 text-xs font-sans text-primary focus:outline-none focus:border-primary/60"
-									aria-label="Squad faction"
-								>
-									<option value="">Select faction</option>
-									{#each catalog.factions as faction (faction.xws)}
-										<option value={faction.xws}>{faction.name}</option>
-									{/each}
-								</select>
-							</div>
 						</div>
 					</div>
+					<div class="hidden sm:flex items-center gap-1.5 shrink-0 pt-0.5">
+						<button
+							type="button"
+							onclick={() => openExport('import')}
+							class="px-2.5 py-1.5 rounded-md border border-border-dark bg-white/[0.03] text-[11px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+						>
+							Import
+						</button>
+						<button
+							type="button"
+							onclick={() => openExport('share')}
+							class="px-2.5 py-1.5 rounded-md border border-border-dark bg-white/[0.03] text-[11px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+						>
+							Share
+						</button>
+						<button
+							type="button"
+							onclick={() => openExport('share')}
+							class="px-2.5 py-1.5 rounded-md border border-white bg-white text-black text-[11px] font-mono font-bold hover:bg-white/90 transition-colors"
+						>
+							Export
+						</button>
+					</div>
+				</div>
 
-					<div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-3">
-						<div class="flex items-center gap-3 rounded-lg border border-border-dark bg-black/50 px-3 py-2">
-							<div class="text-right">
-								<p class="text-[9px] font-mono uppercase tracking-widest text-secondary/70 leading-none">Squad points</p>
-								<p class="font-mono font-bold text-xl sm:text-2xl leading-tight {points > budget
-									? 'text-red-300'
-									: validation?.legal
-										? 'text-primary'
-										: 'text-amber-200'}">
-									{points}<span class="text-secondary/50 text-sm font-normal">/{budget}</span>
-								</p>
-							</div>
-							<div class="h-8 w-px bg-border-dark"></div>
-							<div class="text-[10px] font-mono text-secondary space-y-0.5">
-								<p>Ships <span class="text-primary">{shipCount}</span><span class="text-secondary/50">/{maxShips}</span></p>
-								<p>Loadout <span class="text-primary">{totalLoadoutSpent}</span><span class="text-secondary/50">/{totalLoadoutCap}</span></p>
-								<p class="text-secondary/60">{remaining >= 0 ? `${remaining} pts free` : `${Math.abs(remaining)} over`}</p>
-							</div>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex flex-wrap items-center gap-1.5 min-w-0">
+						<span class="inline-flex items-center rounded-full border border-white/25 bg-white/5 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-secondary">
+							{config?.format_info?.label ?? 'XWA Standard 50P'}
+						</span>
+						<label class="inline-flex items-center gap-1.5 rounded-full border border-border-dark bg-white/[0.03] pl-2 pr-1 py-0.5 text-[10px] font-mono text-secondary">
+							{#if squad.faction}
+								<FactionIcon faction={squad.faction} size="xs" />
+							{/if}
+							<select
+								value={squad.faction}
+								onchange={changeFaction}
+								class="bg-transparent border-0 py-0 pr-1 text-[10px] font-mono text-primary focus:outline-none max-w-[128px]"
+								aria-label="Squad faction"
+							>
+								<option value="">Select faction</option>
+								{#each catalog.factions as faction (faction.xws)}
+									<option value={faction.xws}>{faction.name}</option>
+								{/each}
+							</select>
+						</label>
+						<span class="inline-flex items-center rounded-full border border-border-dark px-2 py-0.5 text-[10px] font-mono text-secondary">
+							{shipCount} ships
+						</span>
+						<span class="inline-flex items-center rounded-full border border-border-dark px-2 py-0.5 text-[10px] font-mono text-secondary">
+							{selectedObstacles.length}/{requiredObstacles} obstacles
+						</span>
+						<label class="inline-flex items-center gap-1.5 px-1 py-0.5 text-[10px] font-mono text-secondary select-none cursor-pointer">
+							<Toggle
+								checked={collection.ownedOnly}
+								onchange={(e) => collection.setOwnedOnly((e.target as HTMLInputElement).checked)}
+								ariaLabel="Owned only"
+								size="xs"
+							/>
+							<span>Owned only</span>
+						</label>
+					</div>
+
+					<div class="flex items-center gap-2">
+						<div class="text-right">
+							<p class="text-[9px] font-mono uppercase tracking-[0.16em] text-secondary/55 leading-none">Squad points</p>
+							<p class="mt-0.5 font-mono font-bold text-xl leading-none {points > budget ? 'text-red-300' : 'text-primary'}">
+								{points}<span class="text-secondary/50 text-xs font-normal">/{budget}</span>
+							</p>
 						</div>
-						<div class="flex flex-col items-end gap-1.5">
-							<span class="px-2.5 py-1 rounded-full border text-[11px] font-mono font-bold tracking-wider {legalityClass}">
-								{legalityLabel}
-							</span>
-							<div class="flex items-center gap-1.5">
-								<button
-									type="button"
-									onclick={() => (showExport = true)}
-									class="px-2.5 py-1.5 rounded-md border border-primary/50 bg-white/5 text-[11px] font-mono font-bold text-primary hover:bg-white/10 transition-colors"
-								>
-									Share / Import
-								</button>
-							</div>
-						</div>
+						<span class="px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wider {legalityClass}">
+							{legalityLabel}
+						</span>
 					</div>
 				</div>
 			</div>
 		</header>
 
 		{#if notice}
-			<div class="max-w-[1500px] mx-auto px-3 sm:px-5 pt-3">
-				<div class="flex items-start justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-mono text-amber-200" role="status">
-					<span>{notice}</span>
-					<button type="button" onclick={() => (notice = '')} class="shrink-0 text-amber-200/70 hover:text-amber-100" aria-label="Dismiss notice">×</button>
+			<div class="shrink-0 max-w-[1500px] w-full mx-auto px-3 sm:px-4 pt-2.5">
+				<div class="flex items-start justify-between gap-3 rounded-lg border border-white/20 bg-white/[0.04] px-3 py-2 text-[11px] font-mono text-secondary" role="status">
+					<span class="break-words">{notice}</span>
+					<button
+						type="button"
+						onclick={() => (notice = '')}
+						class="shrink-0 text-secondary/60 hover:text-primary"
+						aria-label="Dismiss notice"
+					>
+						×
+					</button>
 				</div>
 			</div>
 		{/if}
 
-		<div class="max-w-[1500px] mx-auto grid lg:grid-cols-[minmax(340px,400px)_1fr]">
-			<!-- Desktop catalog sidebar -->
-			<aside class="hidden lg:block sticky top-0 h-screen border-r border-border-dark bg-terminal-panel/30 min-h-0">
-				<BuildCatalogPanel {catalog} {squad} onAddPilot={addPilot} />
-			</aside>
-
-			<!-- Roster editor -->
-			<main class="min-w-0 p-3 sm:p-5 pb-28 lg:pb-8 space-y-4">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<div>
-						<h2 class="text-sm font-mono font-bold uppercase tracking-widest text-primary">Roster</h2>
-						<p class="text-[10px] font-mono text-secondary/60">
-							Standard · 3–8 ships · 46–50 pts · single faction
-						</p>
-					</div>
-					<div class="flex items-center gap-1.5">
-						<button
-							type="button"
-							onclick={() => (mobileCatalogOpen = true)}
-							class="lg:hidden px-2.5 py-1.5 rounded-md border border-primary/50 bg-white/5 text-[11px] font-mono font-bold text-primary"
-						>
-							+ Add pilot
-						</button>
-						{#if squad.pilots.length > 0}
-							<button
-								type="button"
-								onclick={clearRoster}
-								class="px-2.5 py-1.5 rounded-md border border-border-dark text-[11px] font-mono text-secondary hover:text-red-300 hover:border-red-500/40 transition-colors"
-							>
-								Clear
-							</button>
-						{/if}
-					</div>
-				</div>
-
-				<BuildObstacles
-					{catalog}
-					{squad}
-					validation={validation}
-					onToggleObstacle={toggleObstacle}
-					onResetObstacles={resetObstacles}
-				/>
-
-				{#if globalErrors.length > 0}
-					<div class="rounded-lg border border-red-500/25 bg-red-950/15 px-3 py-2.5" role="alert">
-						<p class="text-[10px] font-mono uppercase tracking-widest text-red-300/80 mb-1.5">Legality</p>
-						<ul class="space-y-1">
-							{#each globalErrors as error, i (error.code + ':' + error.path + ':' + i)}
-								<li class="text-xs font-mono text-red-200 leading-snug">• {error.message}</li>
-							{/each}
-						</ul>
-					</div>
-				{/if}
-
-				{#if squad.pilots.length === 0}
-					<div class="rounded-lg border border-dashed border-border-dark bg-terminal-panel/40 px-4 py-12 text-center space-y-3">
-						<div class="mx-auto w-12 h-12 rounded-full border border-border-dark bg-black/50 flex items-center justify-center">
-							<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="text-secondary" aria-hidden="true">
-								<path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z"></path>
-								<path d="M12 6v12M6 12h12"></path>
-							</svg>
-						</div>
-						<div>
-							<h3 class="text-base font-sans font-bold text-primary">Start your squad</h3>
-							<p class="mt-1 text-xs font-mono text-secondary/70 max-w-md mx-auto leading-relaxed">
-								{#if squad.faction}
-									Pick a pilot from the {factionLabel(squad.faction)} catalog to begin.
-								{:else}
-									Browse Standard-legal pilots, add a ship, then slot upgrades within each pilot's loadout.
-								{/if}
+		<div class="flex-1 min-h-0 overflow-hidden">
+			<div class="h-full w-full max-w-[1500px] mx-auto px-3 sm:px-4 py-3">
+				<div class="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px] items-stretch">
+					<!-- Tabletop column -->
+					<main bind:this={mainEl} class="min-w-0 min-h-0 overflow-y-auto custom-scrollbar pb-24 lg:pb-2 pr-0.5 space-y-2.5">
+					<div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+						<div class="min-w-0">
+							<p class="text-[10px] font-mono uppercase tracking-[0.16em] text-secondary/70">
+								On the table · {shipCount} {shipCount === 1 ? 'ship' : 'ships'}
+							</p>
+							<p class="text-[10px] font-mono text-secondary/40 hidden sm:block">
+								Select a ship to open its cards · click a slot to browse upgrades
 							</p>
 						</div>
-						<button
-							type="button"
-							onclick={() => (mobileCatalogOpen = true)}
-							class="lg:hidden px-4 py-2 rounded-md border border-primary/50 bg-white/5 text-xs font-mono font-bold text-primary"
-						>
-							Browse catalog
-						</button>
-					</div>
-				{:else}
-					<div class="space-y-3">
-						{#each squad.pilots as pilot, index (pilot.id + ':' + index)}
-							{@const pilotCard = catalog.pilots?.[pilot.id]}
-							{#if pilotCard}
-								<BuildPilotRow
-									{catalog}
-									{pilot}
-									{pilotCard}
-									validation={validation?.pilots?.[index]}
-									{index}
-									onRemovePilot={removePilot}
-									onOpenPicker={(request) => (pickerRequest = request)}
-									onRemoveUpgrade={removeUpgrade}
-								/>
-							{:else}
-								<div class="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs font-mono text-red-200">
-									Unknown pilot: {pilot.id}
-									<button type="button" onclick={() => removePilot(index)} class="ml-2 underline">Remove</button>
-								</div>
+						<div class="flex items-center gap-1.5">
+							{#if squad.pilots.length > 0}
+								<button
+									type="button"
+									onclick={clearRoster}
+									class="px-2 py-1 rounded border border-border-dark text-[10px] font-mono text-secondary hover:text-red-300 hover:border-red-500/40 transition-colors"
+								>
+									Clear
+								</button>
 							{/if}
-						{/each}
+							<button
+								type="button"
+								onclick={openAddPilot}
+								class="px-2.5 py-1.5 rounded-md border border-white/45 bg-white/5 text-[11px] font-mono font-bold text-primary hover:bg-white/10 transition-colors"
+							>
+								+ Add ship
+							</button>
+						</div>
 					</div>
-				{/if}
-			</main>
+
+					{#if globalErrors.length > 0}
+						<div class="rounded-lg border border-red-500/25 bg-red-950/15 px-3 py-2.5" role="alert">
+							<p class="text-[10px] font-mono uppercase tracking-widest text-red-300/80 mb-1">Legality</p>
+							<ul class="space-y-1">
+								{#each globalErrors as error, i (error.code + ':' + error.path + ':' + i)}
+									<li class="text-xs font-mono text-red-200 leading-snug">• {error.message}</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
+
+					{#if squad.pilots.length === 0}
+						<div class="rounded-lg border border-dashed border-white/15 bg-terminal-panel/40 px-4 py-10 text-center space-y-3">
+							<div class="mx-auto w-11 h-11 rounded-full border border-white/15 bg-black/50 flex items-center justify-center">
+								<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="text-secondary" aria-hidden="true">
+									<path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z"></path>
+									<path d="M12 6v12M6 12h12"></path>
+								</svg>
+							</div>
+							<div>
+								<h3 class="text-base font-sans font-bold text-primary">Start your squad</h3>
+								<p class="mt-1 text-xs font-mono text-secondary/70 max-w-md mx-auto leading-relaxed">
+									{#if squad.faction}
+										Pick a pilot from the {factionLabel(squad.faction)} catalog to begin.
+									{:else}
+										Browse Standard-legal pilots, add ships, then fill their slot cards within each pilot's loadout.
+									{/if}
+								</p>
+							</div>
+							<button
+								type="button"
+								onclick={openAddPilot}
+								class="px-4 py-2 rounded-md border border-white bg-white text-black text-xs font-mono font-bold hover:bg-white/90"
+							>
+								Browse pilots
+							</button>
+						</div>
+					{:else}
+						<div class="space-y-2">
+							{#each squad.pilots as pilot, index (pilot.id + ':' + index)}
+								{@const pilotCard = catalog.pilots?.[pilot.id]}
+								{#if pilotCard}
+									<div data-pilot-index={index}>
+										<BuildPilotRow
+											{catalog}
+											{pilot}
+											{pilotCard}
+											validation={validation?.pilots?.[index]}
+											{index}
+											expanded={index === selectedPilotIndex}
+											activeSlotFilter={index === selectedPilotIndex ? activeSlotFilter : ''}
+											onSelectPilot={selectPilot}
+											onRemovePilot={removePilot}
+											onSwapPilot={openSwapPilot}
+											onOpenPicker={openUpgradePicker}
+											onSuggestLoadout={handleSuggestLoadout}
+										/>
+									</div>
+								{:else}
+									<div class="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs font-mono text-red-200">
+										Unknown pilot: {pilot.id}
+										<button type="button" onclick={() => removePilot(index)} class="ml-2 underline">Remove</button>
+									</div>
+								{/if}
+							{/each}
+						</div>
+					{/if}
+
+					<!-- Compact obstacles bar -->
+					<div class="rounded-lg border border-border-dark bg-terminal-panel/40 px-2.5 py-2 space-y-1.5">
+						<div class="flex flex-wrap items-center gap-1.5">
+							<span class="text-[10px] font-mono uppercase tracking-[0.16em] text-secondary/70">
+								Obstacles
+							</span>
+							<span
+								class="inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-mono font-bold {selectedObstacles.length === requiredObstacles && obstacleIssues.length === 0
+									? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+									: obstacleIssues.length > 0
+										? 'border-red-500/35 bg-red-950/20 text-red-300'
+										: 'border-white/25 bg-white/5 text-secondary'}"
+							>
+								{selectedObstacles.length}/{requiredObstacles}
+							</span>
+							{#each selectedObstacles as obstacle (obstacle.id + ':' + obstacle.index)}
+								<span class="inline-flex items-center rounded-full border border-white/15 bg-white/[0.03] px-2 py-0.5 text-[10px] font-mono text-secondary break-words">
+									{obstacle.name}
+								</span>
+							{/each}
+							<button
+								type="button"
+								onclick={() => (showObstacles = true)}
+								class="ml-auto px-2 py-1 rounded border border-border-dark text-[10px] font-mono text-secondary hover:text-primary hover:border-white/35 transition-colors"
+							>
+								Edit
+							</button>
+						</div>
+					</div>
+				</main>
+
+				<!-- Desktop inspector / card picker -->
+				<aside class="hidden lg:flex flex-col min-h-0 h-full rounded-lg border border-border-dark bg-terminal-panel/60 overflow-hidden">
+					{#if isDesktop}
+						{#if inspector?.kind === 'upgrade' && catalog && validation}
+							{@const pilot = squad.pilots[inspector.pilotIndex]}
+							{@const pilotCard = pilot ? catalog.pilots?.[pilot.id] : null}
+							{#if pilot && pilotCard}
+								{#key inspectorUpgradeKey}
+									<BuildUpgradePicker
+										{catalog}
+										{squad}
+										{pilot}
+										{pilotCard}
+										slotFilter={inspector.slotFilter ?? ''}
+										replace={inspector.replace ?? null}
+										onSelect={(card, slotKey) => handleInspectorSelect(card.id, slotKey)}
+										onRemove={handleRemoveFromPicker}
+										onClose={() => (inspector = null)}
+									/>
+								{/key}
+							{/if}
+						{:else if inspector?.kind === 'pilot' && catalog}
+							{#key inspectorPilotKey}
+								<BuildCatalogPanel
+									{catalog}
+									{squad}
+									mode={inspector.mode}
+									replaceIndex={inspector.replaceIndex ?? null}
+									onSelect={handlePilotPickerSelect}
+									onClose={() => (inspector = null)}
+								/>
+							{/key}
+						{:else if selectedPilotCard}
+							<div class="flex h-full min-h-0 flex-col">
+								<div class="shrink-0 border-b border-border-dark p-3 flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<p class="text-[10px] font-mono uppercase tracking-[0.16em] text-secondary/70">
+											Ship inspector
+										</p>
+										<p class="mt-0.5 text-sm font-sans font-bold text-primary truncate">
+											{selectedPilotCard.name}
+										</p>
+									</div>
+									<FactionIcon faction={selectedPilotCard.faction} size="sm" className="shrink-0 mt-0.5" />
+								</div>
+								<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-3">
+									<div class="rounded-lg border border-white/12 bg-black overflow-hidden">
+										{#if pilotArtwork(selectedPilotCard)}
+											<img
+												src={pilotArtwork(selectedPilotCard)}
+												alt="{selectedPilotCard.name} artwork"
+												class="w-full aspect-[738/310] object-cover display-block border-b border-white/10"
+												loading="lazy"
+											/>
+										{:else if pilotImage(selectedPilotCard)}
+											<img
+												src={pilotImage(selectedPilotCard)}
+												alt={selectedPilotCard.name}
+												class="w-full aspect-[503/700] object-contain display-block bg-black border-b border-white/10"
+												loading="lazy"
+											/>
+										{/if}
+										<div class="p-3 space-y-2">
+											<div class="flex items-start justify-between gap-2">
+												<div class="min-w-0">
+													<p class="text-[10px] font-mono text-secondary/65 break-words">
+														{selectedPilotCard.ship_name || selectedPilotCard.ship} · I{selectedPilotCard.initiative ?? 0}
+													</p>
+												</div>
+												<span class="shrink-0 rounded border border-white/35 bg-black px-1.5 py-0.5 text-[10px] font-mono font-bold text-primary">
+													{selectedPilotCard.cost} pts
+												</span>
+											</div>
+											{#if pilotEffectText(selectedPilotCard)}
+												<BuildGameText
+													text={pilotEffectText(selectedPilotCard)}
+													className="block text-xs leading-relaxed text-primary/90"
+												/>
+											{/if}
+											{#if selectedPilotCard.ship_ability?.text}
+												<div class="rounded border border-border-dark bg-white/[0.02] px-2 py-1.5">
+													<p class="text-[10px] font-mono uppercase tracking-wider text-secondary/60">
+														{selectedPilotCard.ship_ability.name || 'Ship ability'}
+													</p>
+													<BuildGameText
+														text={selectedPilotCard.ship_ability.text}
+														className="mt-0.5 block text-[11px] leading-relaxed text-secondary"
+													/>
+												</div>
+											{/if}
+										</div>
+									</div>
+									<div class="rounded-lg border border-border-dark bg-black/30 p-3 space-y-1">
+										<p class="text-[11px] font-mono text-secondary/70 leading-relaxed">
+											Select an empty slot on the table to browse upgrades. Click a filled card to swap or remove it.
+										</p>
+										{#if !selectedPilotCard.is_standard_loadout}
+											<button
+												type="button"
+												onclick={() => openUpgradePicker({ pilotIndex: selectedPilotIndex })}
+												class="mt-2 px-2.5 py-1.5 rounded border border-white/35 bg-white/5 text-[11px] font-mono text-primary hover:bg-white/10"
+											>
+												Browse all upgrades
+											</button>
+										{/if}
+									</div>
+								</div>
+							</div>
+						{:else}
+							<div class="h-full flex items-center justify-center p-6 text-center">
+								<div class="space-y-2">
+									<p class="text-sm font-sans font-bold text-primary">Card inspector</p>
+									<p class="text-xs font-mono text-secondary/60 leading-relaxed">
+										Add a ship to inspect its pilot card, artwork, and upgrades here.
+									</p>
+								</div>
+							</div>
+						{/if}
+					{/if}
+				</aside>
+				</div>
+			</div>
 		</div>
+
+		<!-- Desktop footer quick actions -->
+		<footer class="hidden lg:flex shrink-0 border-t border-border-dark bg-black/95 backdrop-blur px-4 py-2 items-center justify-between gap-3">
+			<div class="min-w-0 flex items-center gap-2 text-[11px] font-mono text-secondary">
+				<span
+					class="inline-block w-2 h-2 rounded-full shrink-0 {validation?.legal
+						? 'bg-emerald-400'
+						: draftOnlyErrors
+							? 'bg-white/40'
+							: 'bg-red-400'}"
+					aria-hidden="true"
+				></span>
+				<span class="shrink-0 text-primary">
+					{validation?.legal ? 'Legal Standard squad' : draftOnlyErrors ? 'Incomplete Standard squad' : 'Invalid Standard squad'}
+				</span>
+				<span class="text-secondary/35" aria-hidden="true">·</span>
+				<span class="truncate">
+					Obstacles: {selectedObstacles.map((obstacle) => obstacle.name).join(', ') || 'none'}
+				</span>
+			</div>
+			<div class="flex items-center gap-1.5 shrink-0">
+				{#if yasb.url}
+					<a
+						href={yasb.url}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="px-2 py-1 rounded border border-border-dark bg-white/[0.03] text-[10px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+					>
+						Open on YASB ↗
+					</a>
+				{:else}
+					<button
+						type="button"
+						disabled
+						title={yasb.error}
+						class="px-2 py-1 rounded border border-border-dark text-[10px] font-mono text-secondary/40 cursor-not-allowed"
+					>
+						Open on YASB ↗
+					</button>
+				{/if}
+				<a
+					href={INFINITE_ARENAS_PRINTER_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					onclick={openInfiniteArenas}
+					class="px-2 py-1 rounded border border-border-dark bg-white/[0.03] text-[10px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+				>
+					Print on Infinite Arenas ↗
+				</a>
+				<button
+					type="button"
+					onclick={copyReadableText}
+					class="px-2 py-1 rounded border border-border-dark bg-white/[0.03] text-[10px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+				>
+					Copy text
+				</button>
+				<button
+					type="button"
+					onclick={() => openExport('share')}
+					class="px-2 py-1 rounded border border-border-dark bg-white/[0.03] text-[10px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+					title="Open XWS export"
+				>
+					XWS
+				</button>
+			</div>
+		</footer>
 
 		<!-- Mobile bottom bar -->
 		<div class="fixed inset-x-0 bottom-0 z-[70] lg:hidden border-t border-border-dark bg-terminal-panel/95 backdrop-blur-md px-3 py-2 flex items-center gap-2">
 			<div class="min-w-0 flex-1">
 				<p class="font-mono font-bold text-sm leading-none {points > budget ? 'text-red-300' : 'text-primary'}">
 					{points}<span class="text-secondary/50 font-normal text-xs">/{budget}</span>
-					<span class="ml-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded border {legalityClass}">{legalityLabel}</span>
+					<span class="ml-1.5 text-[9px] font-mono px-1.5 py-0.5 rounded border {legalityClass}">{legalityLabel}</span>
 				</p>
-				<p class="text-[10px] font-mono text-secondary/60 truncate">
-					{shipCount}/{maxShips} ships · {remaining >= 0 ? `${remaining} pts free` : `${Math.abs(remaining)} over`}
+				<p class="mt-0.5 text-[10px] font-mono text-secondary/60 truncate">
+					{shipCount} ships · {selectedObstacles.length}/{requiredObstacles} obstacles · {remaining >= 0 ? `${remaining} pts free` : `${Math.abs(remaining)} over`}
 				</p>
 			</div>
 			<button
 				type="button"
-				onclick={() => (mobileCatalogOpen = true)}
-				class="shrink-0 px-3 py-2 rounded-md border border-primary/50 bg-white/5 text-xs font-mono font-bold text-primary"
+				onclick={openAddPilot}
+				class="shrink-0 px-3 py-2 rounded-md border border-white/45 bg-white/5 text-xs font-mono font-bold text-primary"
 			>
 				+ Add
 			</button>
 			<button
 				type="button"
-				onclick={() => (showExport = true)}
+				onclick={() => openExport('share')}
 				class="shrink-0 px-3 py-2 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary"
 			>
 				Share
 			</button>
 		</div>
 
-		<!-- Mobile catalog overlay -->
-		{#if mobileCatalogOpen}
-			<div class="fixed inset-0 z-[80] lg:hidden bg-terminal-bg flex flex-col" role="dialog" aria-modal="true" aria-label="Pilot catalog">
-				<div class="shrink-0 flex items-center justify-between px-3 py-2 border-b border-border-dark">
-					<span class="text-sm font-mono font-bold uppercase tracking-widest text-primary">Add pilot</span>
-					<button
-						type="button"
-						onclick={() => (mobileCatalogOpen = false)}
-						class="px-2.5 py-1.5 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary"
-					>
-						Close
-					</button>
-				</div>
-				<div class="flex-1 min-h-0">
-					<BuildCatalogPanel {catalog} {squad} onAddPilot={addPilot} />
+		<!-- Mobile inspector / picker bottom sheet -->
+		{#if !isDesktop && inspector}
+			<div
+				class="fixed inset-0 z-[120] lg:hidden bg-black/75 backdrop-blur-sm flex items-end"
+				role="dialog"
+				aria-modal="true"
+				aria-label={inspector.kind === 'upgrade' ? 'Choose upgrade' : 'Pilot catalog'}
+			>
+				<button
+					type="button"
+					class="absolute inset-0 cursor-default"
+					aria-label="Close bottom sheet"
+					onclick={() => (inspector = null)}
+				></button>
+				<div class="relative z-10 w-full h-[86vh] max-h-[90vh] bg-terminal-panel border-t border-white/15 rounded-t-2xl overflow-hidden shadow-2xl flex flex-col">
+					<div class="shrink-0 flex justify-center pt-2 pb-1">
+						<span class="w-9 h-1 rounded-full bg-white/25" aria-hidden="true"></span>
+					</div>
+					<div class="flex-1 min-h-0 overflow-hidden">
+						{#if inspector.kind === 'upgrade' && validation}
+							{@const pilot = squad.pilots[inspector.pilotIndex]}
+							{@const pilotCard = pilot ? catalog.pilots?.[pilot.id] : null}
+							{#if pilot && pilotCard}
+								{#key inspectorUpgradeKey}
+									<BuildUpgradePicker
+										{catalog}
+										{squad}
+										{pilot}
+										{pilotCard}
+										slotFilter={inspector.slotFilter ?? ''}
+										replace={inspector.replace ?? null}
+										onSelect={(card, slotKey) => handleInspectorSelect(card.id, slotKey)}
+										onRemove={handleRemoveFromPicker}
+										onClose={() => (inspector = null)}
+									/>
+								{/key}
+							{/if}
+						{:else if inspector.kind === 'pilot'}
+							{#key inspectorPilotKey}
+								<BuildCatalogPanel
+									{catalog}
+									{squad}
+									mode={inspector.mode}
+									replaceIndex={inspector.replaceIndex ?? null}
+									onSelect={handlePilotPickerSelect}
+									onClose={() => (inspector = null)}
+								/>
+							{/key}
+						{/if}
+					</div>
 				</div>
 			</div>
 		{/if}
 
-		<!-- Upgrade picker -->
-		{#if catalog && validation && pickerRequest}
-			{@const request = pickerRequest}
-			{@const pilot = squad.pilots[request.pilotIndex]}
-			{@const pilotCard = pilot ? catalog.pilots?.[pilot.id] : null}
-			{#if pilot && pilotCard}
-				{#key `${request.pilotIndex}:${request.slotFilter ?? ''}:${request.replace?.uid ?? ''}:${request.replace?.itemIndex ?? ''}`}
-					<BuildUpgradePicker
-						{catalog}
-						{squad}
-						{pilot}
-						{pilotCard}
-						slotFilter={request.slotFilter ?? ''}
-						replace={request.replace ?? null}
-						onSelect={(card, slotKey) =>
-							handleSelectUpgrade(request.pilotIndex, request.replace, card, slotKey)}
-						onClose={() => (pickerRequest = null)}
-					/>
-				{/key}
-			{/if}
+		<!-- Obstacles modal -->
+		{#if showObstacles}
+			<div
+				class="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Edit obstacles"
+			>
+				<button
+					type="button"
+					class="absolute inset-0 cursor-default"
+					aria-label="Close obstacles dialog"
+					onclick={() => (showObstacles = false)}
+				></button>
+				<div class="relative z-10 w-full max-w-3xl max-h-[90vh] bg-terminal-panel border border-border-dark rounded-t-lg sm:rounded-lg flex flex-col overflow-hidden shadow-2xl">
+					<div class="shrink-0 px-3 sm:px-4 py-3 border-b border-border-dark flex items-center justify-between gap-3">
+						<h2 class="text-sm font-mono font-bold uppercase tracking-widest text-primary">
+							Standard obstacles
+						</h2>
+						<button
+							type="button"
+							onclick={() => (showObstacles = false)}
+							class="px-2.5 py-1.5 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary hover:border-white/35"
+						>
+							Close
+						</button>
+					</div>
+					<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3">
+						<BuildObstacles
+							{catalog}
+							{squad}
+							validation={validation}
+							onToggleObstacle={toggleObstacle}
+							onResetObstacles={resetObstacles}
+						/>
+					</div>
+				</div>
+			</div>
 		{/if}
 
 		<!-- Export / share / import modal -->
 		{#if showExport && validation}
-			<BuildExportModal
-				{catalog}
-				{squad}
-				{validation}
-				onImport={handleImport}
-				onClose={() => (showExport = false)}
-			/>
+			{#key exportTab}
+				<BuildExportModal
+					{catalog}
+					{squad}
+					{validation}
+					initialTab={exportTab}
+					onImport={handleImport}
+					onClose={() => (showExport = false)}
+				/>
+			{/key}
 		{/if}
 	</div>
 {/if}

@@ -23,9 +23,9 @@
 	type ObstacleCategory = 'asteroid' | 'debris' | 'gas';
 
 	const TYPE_META: Record<ObstacleCategory, { label: string; shortLabel: string; color: string }> = {
-		asteroid: { label: 'Asteroids', shortLabel: 'Asteroid', color: '#f59e0b' },
-		debris: { label: 'Debris Clouds', shortLabel: 'Debris', color: '#38bdf8' },
-		gas: { label: 'Gas Clouds', shortLabel: 'Gas Cloud', color: '#a78bfa' },
+		asteroid: { label: 'Asteroids', shortLabel: 'Asteroid', color: '#ffffff' },
+		debris: { label: 'Debris Clouds', shortLabel: 'Debris', color: '#d4d4d4' },
+		gas: { label: 'Gas Clouds', shortLabel: 'Gas Cloud', color: '#a3a3a3' },
 	};
 	const TYPE_ORDER: ObstacleCategory[] = ['asteroid', 'debris', 'gas'];
 
@@ -101,7 +101,7 @@
 					<span
 						class="px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold {countOk
 							? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-							: 'border-amber-500/40 bg-amber-500/10 text-amber-300'}"
+							: 'border-white/25 bg-white/5 text-secondary'}"
 					>
 						{selectedIds.length}/{required}
 					</span>
@@ -144,7 +144,7 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-[11px] font-mono text-amber-300/90">
+				<p class="text-[11px] font-mono text-red-300/90">
 					No obstacles selected. Pick {required} to complete the squad.
 				</p>
 			{/if}

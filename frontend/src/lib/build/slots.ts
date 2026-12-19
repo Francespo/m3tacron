@@ -106,6 +106,25 @@ export function slotIconType(slot: string | null | undefined): string {
 	}
 }
 
+/** Direct xwing-miniatures-font CSS class suffix for a slot. */
+export function slotFontClass(slot: string | null | undefined): string {
+	const canonical = canonicalSlot(slot);
+	switch (canonical) {
+		case 'Configuration':
+			return 'config';
+		case 'Payload':
+			return 'device';
+		case 'Force Power':
+			return 'forcepower';
+		case 'Tactical Relay':
+			return 'tacticalrelay';
+		case 'Hyperdrive':
+			return 'hardpoint';
+		default:
+			return compactKey(canonical) || 'modification';
+	}
+}
+
 export const SLOT_ORDER = [
 	'Astromech',
 	'Cannon',

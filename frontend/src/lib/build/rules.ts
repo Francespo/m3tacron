@@ -263,6 +263,16 @@ function upgradeRestrictionsMatch(card: CatalogUpgrade, ctx: PilotContext): bool
 	return true;
 }
 
+/** True when a card's per-pilot restrictions allow it on this pilot. */
+export function upgradeMatchesPilot(
+	card: CatalogUpgrade | null | undefined,
+	pilot: CatalogPilot | null | undefined,
+	otherCards: CatalogUpgrade[] = [],
+): boolean {
+	if (!card || !pilot) return false;
+	return upgradeRestrictionsMatch(card, { pilot, otherCards });
+}
+
 function describeRestriction(card: CatalogUpgrade): string {
 	const parts: string[] = [];
 	for (const restriction of card.restrictions ?? []) {
@@ -400,6 +410,155 @@ export function pilotEffectiveSlots(
 		}
 	}
 	return available;
+}
+
+export interface PilotSlotEntry {
+	uid: string;
+	slotKey: string;
+	itemIndex: number;
+	card: CatalogUpgrade;
+}
+
+export interface PilotSlotTile {
+	key: string;
+	slot: string;
+	card?: CatalogUpgrade;
+	entry?: PilotSlotEntry;
+	requiredSlots?: string[];
+}
+
+function countSlots(slots: string[]): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const slot of slots) counts.set(slot, (counts.get(slot) ?? 0) + 1);
+	return counts;
+}
+
+/**
+ * Build the visual card/slot tiles for a pilot: equipped upgrades each consume
+ * one or more slot capacities (multi-slot cards included), and remaining slot
+ * capacity becomes empty selectable tiles in the pilot's printed slot order.
+ */
+export function pilotSlotTiles(
+	pilotCard: CatalogPilot | null | undefined,
+	entries: PilotSlotEntry[],
+): PilotSlotTile[] {
+	if (!pilotCard || pilotCard.is_standard_loadout) return [];
+
+	const slotPool = pilotBaseSlots(pilotCard);
+	for (const entry of entries) {
+		for (const [slot, amount] of upgradeSlotGrants(entry.card)) {
+			if (amount > 0) {
+				for (let i = 0; i < amount; i++) slotPool.push(slot);
+			} else if (amount < 0) {
+				for (let i = 0; i < -amount; i++) {
+					const idx = slotPool.lastIndexOf(slot);
+					if (idx !== -1) slotPool.splice(idx, 1);
+				}
+			}
+		}
+	}
+
+	const entryOptions = entries.map((entry) => {
+		const options = upgradeSlotOptions(entry.card);
+		return options.length ? options : [[]];
+	});
+	const order = entries
+		.map((_, index) => index)
+		.sort((a, b) => {
+			const maxA = Math.max(0, ...entryOptions[a].map((option) => option.length));
+			const maxB = Math.max(0, ...entryOptions[b].map((option) => option.length));
+			return maxB - maxA || a - b;
+		});
+	const remaining = countSlots(slotPool);
+	const chosen: string[][] = new Array(entries.length);
+
+	function assign(position: number): boolean {
+		if (position >= order.length) return true;
+		const entryIndex = order[position];
+		for (const option of entryOptions[entryIndex]) {
+			const need = countSlots(option);
+			let fits = true;
+			for (const [slot, count] of need) {
+				if ((remaining.get(slot) ?? 0) < count) {
+					fits = false;
+					break;
+				}
+			}
+			if (!fits) continue;
+			for (const [slot, count] of need) remaining.set(slot, (remaining.get(slot) ?? 0) - count);
+			chosen[entryIndex] = option;
+			if (assign(position + 1)) return true;
+			for (const [slot, count] of need) remaining.set(slot, (remaining.get(slot) ?? 0) + count);
+		}
+		return false;
+	}
+
+	if (!assign(0)) {
+		entries.forEach((_, index) => {
+			chosen[index] = entryOptions[index][0] ?? [];
+		});
+	}
+
+	const used = new Array(slotPool.length).fill(false);
+	const placed = new Array(entries.length).fill(false);
+	const tiles: PilotSlotTile[] = [];
+
+	for (let pos = 0; pos < slotPool.length; pos++) {
+		if (used[pos]) continue;
+		const slot = slotPool[pos];
+		const candidates = entries
+			.map((_, index) => index)
+			.filter((index) => !placed[index] && (chosen[index] ?? []).includes(slot));
+		if (candidates.length) {
+			candidates.sort((a, b) => {
+				const score = (index: number) => {
+					const option = chosen[index] ?? [];
+					if (canonicalSlot(entries[index].slotKey) === slot) return 0;
+					if (option[0] === slot) return 1;
+					return 2;
+				};
+				return score(a) - score(b) || a - b;
+			});
+			const entryIndex = candidates[0];
+			const need = [...(chosen[entryIndex] ?? [slot])];
+			used[pos] = true;
+			const remainingNeed = [...need];
+			const removeIndex = remainingNeed.indexOf(slot);
+			if (removeIndex !== -1) remainingNeed.splice(removeIndex, 1);
+			for (const requiredSlot of remainingNeed) {
+				const found = slotPool.findIndex(
+					(candidateSlot, idx) => !used[idx] && candidateSlot === requiredSlot,
+				);
+				if (found !== -1) used[found] = true;
+			}
+			placed[entryIndex] = true;
+			const entry = entries[entryIndex];
+			tiles.push({
+				key: `u:${entryIndex}:${entry.uid}:${entry.itemIndex}`,
+				slot,
+				card: entry.card,
+				entry,
+				requiredSlots: need,
+			});
+		} else {
+			used[pos] = true;
+			tiles.push({ key: `s:${pos}:${slot}`, slot });
+		}
+	}
+
+	entries.forEach((entry, index) => {
+		if (placed[index]) return;
+		const option = chosen[index] ?? [];
+		tiles.push({
+			key: `u:${index}:${entry.uid}:${entry.itemIndex}`,
+			slot: option[0] || entry.card.type || 'Upgrade',
+			card: entry.card,
+			entry,
+			requiredSlots: option,
+		});
+	});
+
+	return tiles;
 }
 
 export interface NameCountEntry {

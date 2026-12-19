@@ -1,24 +1,28 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
 	import type { BuildCatalog, SquadDocument, ValidationResult } from '$lib/build/types';
 	import { buildSharePath, formatSquadText, parseSquadInput, toXws } from '$lib/build/codec';
 	import { buildYasbUrl, INFINITE_ARENAS_PRINTER_URL } from '$lib/build/yasb';
+	import { writeClipboard } from '$lib/build/clipboard';
 
 	let {
 		catalog,
 		squad,
 		validation,
+		initialTab = 'share',
 		onImport,
 		onClose,
 	}: {
 		catalog: BuildCatalog;
 		squad: SquadDocument;
 		validation: ValidationResult;
+		initialTab?: 'share' | 'import';
 		onImport: (squad: SquadDocument) => void;
 		onClose: () => void;
 	} = $props();
 
-	let tab = $state<'share' | 'import'>('share');
+	let tab = $state<'share' | 'import'>(untrack(() => initialTab));
 	let importText = $state('');
 	let importError = $state('');
 	let status = $state('');
@@ -44,30 +48,6 @@
 			status = '';
 			statusTimer = null;
 		}, 2400);
-	}
-
-	async function writeClipboard(text: string): Promise<boolean> {
-		try {
-			if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-				await navigator.clipboard.writeText(text);
-				return true;
-			}
-		} catch {
-			// fall through to legacy copy
-		}
-		try {
-			const el = document.createElement('textarea');
-			el.value = text;
-			el.style.position = 'fixed';
-			el.style.opacity = '0';
-			document.body.appendChild(el);
-			el.select();
-			const ok = document.execCommand('copy');
-			el.remove();
-			return ok;
-		} catch {
-			return false;
-		}
 	}
 
 	async function copyText(text: string, label: string) {

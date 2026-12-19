@@ -6,22 +6,20 @@
 		SquadDocument,
 		SquadPilot,
 	} from '$lib/build/types';
-	import StatIcon from '$lib/components/StatIcon.svelte';
+	import BuildGameText from '$lib/components/build/BuildGameText.svelte';
 	import Toggle from '$lib/components/Toggle.svelte';
 	import { collection } from '$lib/build/collection.svelte';
+	import { canonicalSlot, SLOT_ORDER, slotFontClass, slotXwsKey } from '$lib/build/slots';
 	import {
-		canonicalSlot,
-		slotIconType,
-		SLOT_ORDER,
-		slotXwsKey,
-	} from '$lib/build/slots';
-	import {
-		pilotEffectiveSlots,
+		pilotSlotTiles,
 		slotOptionsFit,
 		slotXwsKeyForUpgrade,
 		squadNameCounts,
+		upgradeMatchesPilot,
 		upgradeSlotOptions,
 	} from '$lib/build/rules';
+	import { upgradeArtwork, upgradeEffectText, upgradeSides } from '$lib/build/cards';
+	import type { PilotSlotEntry } from '$lib/build/rules';
 
 	let {
 		catalog,
@@ -31,6 +29,7 @@
 		slotFilter = '',
 		replace = null,
 		onSelect,
+		onRemove,
 		onClose,
 	}: {
 		catalog: BuildCatalog;
@@ -40,33 +39,46 @@
 		slotFilter?: string;
 		replace?: { slotKey: string; uid: string; itemIndex: number } | null;
 		onSelect: (card: CatalogUpgrade, slotKey: string) => void;
+		onRemove?: () => void;
 		onClose: () => void;
 	} = $props();
 
 	let search = $state('');
 	let overrideSlotFilter = $state<string | null>(null);
-	const localSlotFilter = $derived(overrideSlotFilter ?? slotFilter);
+	let previewId = $state<string | null>(null);
 	let onlyCompatible = $state(true);
 
+	const localSlotFilter = $derived(overrideSlotFilter ?? slotFilter);
+	const filterSlotCanonical = $derived(localSlotFilter ? canonicalSlot(localSlotFilter) : '');
 	const oldCard = $derived(replace ? catalog.upgrades?.[replace.uid] ?? null : null);
 
-	const otherCards = $derived.by(() => {
-		const cards: CatalogUpgrade[] = [];
+	const otherEntries = $derived.by(() => {
+		const entries: PilotSlotEntry[] = [];
 		for (const [slotKey, items] of Object.entries(pilot.upgrades ?? {})) {
 			(items ?? []).forEach((uid, itemIndex) => {
-				const isReplaced =
-					replace && replace.slotKey === slotKey && replace.itemIndex === itemIndex;
-				if (isReplaced) return;
+				if (replace && replace.slotKey === slotKey && replace.itemIndex === itemIndex) return;
 				const card = catalog.upgrades?.[uid];
-				if (card) cards.push(card);
+				if (card) entries.push({ uid, slotKey, itemIndex, card });
 			});
 		}
-		return cards;
+		return entries;
 	});
-
-	const availableSlots = $derived(pilotEffectiveSlots(pilotCard, otherCards));
-	const baseSpent = $derived(otherCards.reduce((sum, card) => sum + Number(card.cost ?? 0), 0));
+	const otherCards = $derived(otherEntries.map((entry) => entry.card));
+	const remainingSlots = $derived.by(() => {
+		const map = new Map<string, number>();
+		for (const tile of pilotSlotTiles(pilotCard, otherEntries)) {
+			if (tile.card) continue;
+			map.set(tile.slot, (map.get(tile.slot) ?? 0) + 1);
+		}
+		return map;
+	});
+	const loadoutCap = $derived(Number(pilotCard.loadout ?? 0));
+	const baseSpent = $derived(
+		otherEntries.reduce((sum, entry) => sum + Number(entry.card.cost ?? 0), 0),
+	);
+	const remainingLoadout = $derived(Math.max(0, loadoutCap - baseSpent));
 	const counts = $derived(squadNameCounts(catalog, squad));
+	const isStandardLoadout = $derived(Boolean(pilotCard.is_standard_loadout));
 
 	function normalizeName(name: string): string {
 		return String(name || '')
@@ -75,59 +87,17 @@
 			.replace(/\s+/g, ' ');
 	}
 
-	const filterSlotCanonical = $derived(localSlotFilter ? canonicalSlot(localSlotFilter) : '');
-
-	const candidates = $derived.by(() => {
-		const q = search.trim().toLowerCase();
-		const list = Object.values(catalog.upgrades ?? {}).filter((card) => {
-			if (!card.standard || card.standard_loadout_only) return false;
-			const options = upgradeSlotOptions(card);
-			if (!options.length) return false;
-			if (collection.ownedOnly && !collection.isOwned('upgrade', card.id)) return false;
-			if (filterSlotCanonical) {
-				const matchesSlot = options.some((option) =>
-					option.some((slot) => canonicalSlot(slot) === filterSlotCanonical),
-				);
-				if (!matchesSlot) return false;
-			}
-			if (onlyCompatible) {
-				const fits = options.some((option) => slotOptionsFit(option, availableSlots));
-				if (!fits) return false;
-			}
-			if (q) {
-				const hay = [
-					card.name,
-					card.type,
-					card.xws,
-					...(card.sides ?? []).map((side) => `${side.title ?? ''} ${side.ability ?? ''}`),
-				]
-					.join(' ')
-					.toLowerCase();
-				if (!hay.includes(q)) return false;
-			}
-			return true;
-		});
-		const order = (slot: string) => {
-			const idx = SLOT_ORDER.indexOf(canonicalSlot(slot));
-			return idx === -1 ? 999 : idx;
-		};
-		return list.sort(
-			(a, b) =>
-				order(a.type || a.slot_options?.[0]?.[0] || '') -
-					order(b.type || b.slot_options?.[0]?.[0] || '') ||
-				a.name.localeCompare(b.name),
-		);
-	});
-
 	function blockReason(card: CatalogUpgrade): string {
 		const options = upgradeSlotOptions(card);
 		if (!options.length) return 'No slots';
-		if (!options.some((option) => slotOptionsFit(option, availableSlots))) {
+		if (!options.some((option) => slotOptionsFit(option, remainingSlots))) {
 			return 'No free slot';
 		}
 		const cardKey = normalizeName(card.name || card.id);
 		if (
-			otherCards.some((existing) => existing.id === card.id || normalizeName(existing.name) === cardKey)
+			otherCards.some(
+				(existing) => existing.id === card.id || normalizeName(existing.name) === cardKey,
+			)
 		) {
 			return 'Already equipped';
 		}
@@ -145,11 +115,75 @@
 		if (restrictedCaps.length && newCount > Math.min(...restrictedCaps)) {
 			return `Restricted ${Math.min(...restrictedCaps)} reached`;
 		}
-		if (baseSpent + Number(card.cost ?? 0) > Number(pilotCard.loadout ?? 0)) {
+		if (baseSpent + Number(card.cost ?? 0) > loadoutCap) {
 			return 'Over loadout';
 		}
 		return '';
 	}
+
+	const candidateRows = $derived.by(() => {
+		const q = search.trim().toLowerCase();
+		const rows = Object.values(catalog.upgrades ?? {})
+			.filter((card) => {
+				if (!card.standard || card.standard_loadout_only) return false;
+				if (replace && oldCard && card.id === oldCard.id) return false;
+				const options = upgradeSlotOptions(card);
+				if (!options.length) return false;
+				if (collection.ownedOnly && !collection.isOwned('upgrade', card.id)) return false;
+				if (filterSlotCanonical) {
+					const matchesSlot = options.some((option) =>
+						option.some((slot) => canonicalSlot(slot) === filterSlotCanonical),
+					);
+					if (!matchesSlot) return false;
+				}
+				if (!upgradeMatchesPilot(card, pilotCard, otherCards)) return false;
+				if (onlyCompatible && !options.some((option) => slotOptionsFit(option, remainingSlots))) {
+					return false;
+				}
+				if (q) {
+					const hay = [
+						card.name,
+						card.type,
+						card.xws,
+						card.id,
+						...(card.sides ?? []).map((side) => `${side.title ?? ''} ${side.ability ?? ''}`),
+					]
+						.join(' ')
+						.toLowerCase();
+					if (!hay.includes(q)) return false;
+				}
+				return true;
+			})
+			.map((card) => {
+				const reason = blockReason(card);
+				return { card, reason, blocked: Boolean(reason) };
+			});
+
+		const order = (slot: string) => {
+			const index = SLOT_ORDER.indexOf(canonicalSlot(slot));
+			return index === -1 ? 999 : index;
+		};
+		return rows.sort(
+			(a, b) =>
+				order(a.card.type || a.card.slot_options?.[0]?.[0] || '') -
+					order(b.card.type || b.card.slot_options?.[0]?.[0] || '') ||
+				Number(a.blocked) - Number(b.blocked) ||
+				a.card.name.localeCompare(b.card.name),
+		);
+	});
+
+	const previewRow = $derived(
+		candidateRows.find((row) => row.card.id === previewId) ??
+			candidateRows.find((row) => !row.blocked) ??
+			candidateRows[0] ??
+			null,
+	);
+	const detailCard = $derived(previewRow?.card ?? (replace ? oldCard : null));
+	const detailBlocked = $derived(previewRow ? previewRow.blocked : true);
+	const detailSides = $derived(
+		upgradeSides(detailCard).filter((side) => String(side.ability ?? '').trim()),
+	);
+	const detailEffect = $derived(upgradeEffectText(detailCard));
 
 	function targetSlotKey(card: CatalogUpgrade): string {
 		const options = upgradeSlotOptions(card);
@@ -190,79 +224,225 @@
 	}
 
 	const inputClass =
-		'w-full bg-black border border-border-dark rounded-md px-2.5 py-2 text-sm text-primary placeholder:text-secondary/50 focus:outline-none focus:border-primary/60';
+		'w-full bg-black border border-border-dark rounded-md px-2.5 py-2 text-xs text-primary placeholder:text-secondary/50 focus:outline-none focus:border-white/50';
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === 'Escape') onClose(); }} />
-
-<div class="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Choose upgrade">
-	<button type="button" class="absolute inset-0 cursor-default" aria-label="Close upgrade picker" onclick={onClose}></button>
-	<div class="relative z-10 w-full max-w-4xl max-h-[92vh] sm:max-h-[88vh] bg-terminal-panel border border-border-dark rounded-t-lg sm:rounded-lg flex flex-col overflow-hidden shadow-2xl">
-		<div class="shrink-0 p-3 sm:p-4 border-b border-border-dark space-y-3">
-			<div class="flex items-start justify-between gap-3">
-				<div class="min-w-0">
-					<h2 class="text-sm sm:text-base font-mono font-bold uppercase tracking-widest text-primary">
-						{replace ? 'Replace upgrade' : 'Add upgrade'}
-					</h2>
-					<p class="text-[11px] font-mono text-secondary truncate">
-						{pilotCard.name} · {pilotCard.ship_name || pilotCard.ship} · LV {baseSpent}/{pilotCard.loadout ?? 0}
-						{#if replace && oldCard}
-							<span class="text-violet-300"> · replacing {oldCard.name}</span>
-						{/if}
-					</p>
+<div class="flex h-full min-h-0 max-h-full flex-col bg-terminal-panel">
+	<!-- Picker header -->
+	<div class="shrink-0 border-b border-border-dark p-3 space-y-2.5">
+		<div class="flex items-start justify-between gap-2">
+			<div class="min-w-0">
+				<p class="text-[10px] font-mono uppercase tracking-[0.16em] text-secondary/70">
+					Choose upgrade
+				</p>
+				<div class="mt-0.5 flex items-center gap-1.5 min-w-0">
+					<i
+						class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(localSlotFilter)} text-base leading-none text-primary shrink-0"
+						aria-hidden="true"
+					></i>
+					<span class="truncate text-sm font-sans font-bold text-primary">
+						{localSlotFilter ? canonicalSlot(localSlotFilter) : 'All slots'}
+					</span>
+					<span class="truncate text-[11px] font-mono text-secondary/60">
+						for {pilotCard.name}
+					</span>
 				</div>
-				<button
-					type="button"
-					onclick={onClose}
-					class="shrink-0 px-2.5 py-1.5 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary hover:border-primary/40"
-				>
-					Close
-				</button>
 			</div>
-			<div class="flex flex-col sm:flex-row gap-2">
-				<input
-					type="search"
-					bind:value={search}
-					placeholder="Search upgrades..."
-					class={inputClass}
-					aria-label="Search upgrades"
-				/>
-				{#if localSlotFilter}
-					<button
-						type="button"
-						onclick={() => (overrideSlotFilter = '')}
-						class="shrink-0 px-3 py-2 rounded-md border border-primary/50 bg-white/5 text-xs font-mono text-primary hover:bg-white/10"
-						title="Show all slots"
-					>
-						Slot: {canonicalSlot(localSlotFilter)} ×
-					</button>
-				{/if}
-			</div>
-			<div class="flex flex-wrap items-center gap-3 justify-between">
-				<label class="flex items-center gap-2 text-[11px] font-mono text-secondary select-none">
-					<Toggle
-						checked={collection.ownedOnly}
-						onchange={(e) => collection.setOwnedOnly((e.target as HTMLInputElement).checked)}
-						ariaLabel="Owned only"
-						size="xs"
-					/>
-					Owned only <span class="text-secondary/50">({collection.ownedCount('upgrade')})</span>
-				</label>
-				<label class="flex items-center gap-2 text-[11px] font-mono text-secondary select-none">
-					<Toggle
-						checked={onlyCompatible}
-						onchange={(e) => (onlyCompatible = (e.target as HTMLInputElement).checked)}
-						ariaLabel="Compatible only"
-						size="xs"
-					/>
-					Only upgrades that fit open slots
-				</label>
-			</div>
+			<button
+				type="button"
+				onclick={onClose}
+				class="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-md border border-border-dark text-secondary hover:text-primary hover:border-white/40"
+				aria-label="Close upgrade picker"
+			>
+				×
+			</button>
 		</div>
 
-		<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-2">
-			{#if candidates.length === 0}
-				<div class="text-center py-10 px-4">
+		<div class="flex items-center justify-between gap-2">
+			<span class="inline-flex items-center rounded border border-white/25 bg-white/5 px-1.5 py-0.5 text-[10px] font-mono text-primary">
+				{remainingLoadout} LV available
+			</span>
+			<span class="text-[10px] font-mono text-secondary/60 truncate">
+				{baseSpent} / {loadoutCap} LV used
+				{#if replace && oldCard}
+					· replacing {oldCard.name}
+				{/if}
+			</span>
+		</div>
+
+		<input
+			type="search"
+			bind:value={search}
+			placeholder="Search name, effect or card text..."
+			class={inputClass}
+			aria-label="Search upgrades"
+		/>
+
+		<div class="flex flex-wrap items-center gap-1.5">
+			{#if localSlotFilter}
+				<button
+					type="button"
+					onclick={() => (overrideSlotFilter = '')}
+					class="inline-flex items-center gap-1 rounded border border-white/35 bg-white/10 px-2 py-1 text-[10px] font-mono text-primary hover:bg-white/15"
+					title="Show all slots"
+				>
+					{canonicalSlot(localSlotFilter)}
+					<span class="text-secondary/60" aria-hidden="true">×</span>
+				</button>
+			{/if}
+			<span class="inline-flex items-center rounded border border-border-dark px-2 py-1 text-[10px] font-mono text-secondary">
+				LV ≤ {remainingLoadout}
+			</span>
+			<span class="inline-flex items-center rounded border border-border-dark px-2 py-1 text-[10px] font-mono text-secondary">
+				Standard
+			</span>
+			<button
+				type="button"
+				onclick={() => collection.setOwnedOnly(!collection.ownedOnly)}
+				aria-pressed={collection.ownedOnly}
+				class="inline-flex items-center rounded border px-2 py-1 text-[10px] font-mono transition-colors {collection.ownedOnly
+					? 'border-white/50 bg-white/10 text-primary'
+					: 'border-border-dark text-secondary hover:text-primary hover:border-white/35'}"
+			>
+				Owned only ({collection.ownedCount('upgrade')})
+			</button>
+			<button
+				type="button"
+				onclick={() => (onlyCompatible = !onlyCompatible)}
+				aria-pressed={onlyCompatible}
+				class="inline-flex items-center rounded border px-2 py-1 text-[10px] font-mono transition-colors {onlyCompatible
+					? 'border-white/50 bg-white/10 text-primary'
+					: 'border-border-dark text-secondary hover:text-primary hover:border-white/35'}"
+			>
+				Fits open slots
+			</button>
+		</div>
+	</div>
+
+	<div class="shrink-0 max-h-[52%] overflow-y-auto custom-scrollbar p-3 pb-2">
+		<!-- Selected / hovered card detail -->
+		{#if detailCard}
+			<div class="rounded-lg border border-white/12 bg-black overflow-hidden" aria-live="polite">
+				{#if upgradeArtwork(detailCard)}
+					<img
+						src={upgradeArtwork(detailCard)}
+						alt="{detailCard.name} artwork"
+						class="w-full h-28 sm:h-36 object-cover display-block border-b border-white/10"
+						loading="lazy"
+					/>
+				{:else}
+					<div class="w-full h-24 bg-white/[0.03] flex items-center justify-center border-b border-white/10">
+						<i
+							class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(detailCard.type)} text-3xl leading-none text-secondary/60"
+							aria-hidden="true"
+						></i>
+					</div>
+				{/if}
+				<div class="p-2.5 space-y-2">
+					<div class="flex items-start justify-between gap-2">
+						<div class="min-w-0">
+							<h3 class="text-sm font-sans font-bold text-primary leading-tight break-words">
+								{detailCard.name}
+							</h3>
+							<p class="mt-0.5 text-[10px] font-mono uppercase tracking-wider text-secondary/60">
+								{detailCard.type || 'Upgrade'}
+								{#if (detailCard.limited ?? 0) > 0}· LIM {detailCard.limited}{/if}
+								{#if (detailCard.restricted ?? 0) > 0}· REST {detailCard.restricted}{/if}
+							</p>
+						</div>
+						<span class="shrink-0 rounded border border-white/35 bg-black px-1.5 py-0.5 text-[10px] font-mono font-bold text-primary">
+							{detailCard.cost} LV
+						</span>
+					</div>
+
+					{#if detailSides.length > 1}
+						<div class="space-y-1.5">
+							{#each detailSides as side, index (index)}
+								<div>
+									{#if side.title}
+										<p class="text-[10px] font-mono uppercase tracking-wider text-secondary/70">
+											{side.title}
+										</p>
+									{/if}
+									<BuildGameText
+										text={side.ability}
+										className="block text-xs leading-relaxed text-primary/90"
+									/>
+								</div>
+							{/each}
+						</div>
+					{:else if detailEffect || detailSides[0]?.ability}
+						<BuildGameText
+							text={detailSides[0]?.ability || detailEffect}
+							className="block text-xs leading-relaxed text-primary/90"
+						/>
+					{:else}
+						<p class="text-xs text-secondary/60">No card effect text.</p>
+					{/if}
+
+					{#if restrictionSummary(detailCard)}
+						<p class="text-[10px] font-mono text-secondary/60 leading-snug">
+							{restrictionSummary(detailCard)}
+						</p>
+					{/if}
+
+					<div class="flex items-center justify-between gap-2 pt-0.5">
+						<label class="flex items-center gap-1.5 text-[10px] font-mono text-secondary select-none cursor-pointer">
+							<Toggle
+								checked={collection.isOwned('upgrade', detailCard.id)}
+								onchange={(e) => collection.toggleOwned('upgrade', detailCard.id, e)}
+								ariaLabel={`Owned: ${detailCard.name}`}
+								size="xs"
+							/>
+							<span>Owned</span>
+						</label>
+						{#if previewRow && !previewRow.blocked}
+							<span class="text-[10px] font-mono text-secondary/50">
+								Legal for this pilot
+							</span>
+						{/if}
+					</div>
+
+					<div class="flex items-stretch gap-1.5">
+						{#if previewRow}
+							<button
+								type="button"
+								disabled={detailBlocked}
+								onclick={() => handleSelect(previewRow.card)}
+								class="flex-1 min-w-0 px-2.5 py-2 rounded-md text-xs font-mono font-bold border transition-colors {detailBlocked
+									? 'border-border-dark text-secondary/40 bg-black cursor-not-allowed'
+									: 'border-white bg-white text-black hover:bg-white/90'}"
+								title={replace ? 'Replace with this upgrade' : 'Add this upgrade'}
+							>
+								<span class="block truncate">
+									{replace ? `Replace with ${previewRow.card.name}` : `Add to ${pilotCard.name}`}
+								</span>
+							</button>
+						{/if}
+						{#if replace && onRemove}
+							<button
+								type="button"
+								onclick={onRemove}
+								class="shrink-0 px-2.5 py-2 rounded-md text-xs font-mono border border-border-dark text-secondary hover:text-red-300 hover:border-red-500/40 transition-colors"
+							>
+								Remove
+							</button>
+						{/if}
+					</div>
+				</div>
+			</div>
+		{:else if isStandardLoadout}
+			<div class="rounded-lg border border-border-dark bg-black/30 p-3 text-xs font-mono text-secondary">
+				Standard Loadout pilots use fixed upgrades only.
+			</div>
+		{/if}
+	</div>
+
+	<!-- Compact text rows -->
+	<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 pb-3 space-y-1.5">
+		<div class="space-y-1.5" role="list" aria-label="Available upgrades">
+			{#if candidateRows.length === 0}
+				<div class="text-center py-8 px-4">
 					<p class="text-sm font-mono text-secondary">No upgrades match these filters.</p>
 					{#if collection.ownedOnly}
 						<button
@@ -275,76 +455,51 @@
 					{/if}
 				</div>
 			{/if}
-			{#each candidates as card (card.id)}
-				{@const reason = blockReason(card)}
-				{@const owned = collection.isOwned('upgrade', card.id)}
-				<div
-					class="flex items-center gap-2.5 p-2.5 rounded-lg border transition-colors {reason
-						? 'border-border-dark/70 bg-black/30 opacity-70'
-						: 'border-border-dark bg-terminal-panel hover:border-primary/30'}"
-				>
-					<div class="w-10 h-10 rounded-md bg-black border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
-						{#if card.image}
-							<img src={card.image} alt={card.name} class="w-full h-full object-contain" loading="lazy" />
-						{:else}
-							<StatIcon type={slotIconType(card.type)} size="1.25rem" color="rgba(255,255,255,0.45)" />
-						{/if}
-					</div>
-					<div class="min-w-0 flex-1">
-						<div class="flex items-center gap-1.5">
-							<span class="text-sm font-sans font-semibold text-primary truncate">{card.name}</span>
-						</div>
-						<p class="text-[11px] font-mono text-secondary truncate">
-							{card.type || 'Upgrade'}
-							{#if card.slot_options?.[0]?.length && (card.slot_options[0].length > 1 || card.slot_options.length > 1)}
-								· {card.slot_options.map((o) => o.join('+')).join(' / ')}
-							{/if}
-						</p>
-						{#if restrictionSummary(card)}
-							<p class="text-[10px] font-mono text-secondary/60 truncate" title={restrictionSummary(card)}>
-								{restrictionSummary(card)}
-							</p>
-						{/if}
-						<div class="mt-1 flex flex-wrap gap-1">
-							<span class="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25 text-[10px] font-mono font-bold">
-								LV {card.cost}
+			{#each candidateRows as row (row.card.id)}
+				{@const active = previewRow?.card.id === row.card.id}
+				{@const slotClass = slotFontClass(
+					row.card.slot_options?.[0]?.[0] || row.card.type || localSlotFilter,
+				)}
+				<div onmouseenter={() => (previewId = row.card.id)} role="listitem">
+					<button
+						type="button"
+						disabled={row.blocked}
+						onfocus={() => (previewId = row.card.id)}
+						onclick={() => (previewId = row.card.id)}
+						aria-label={`${row.card.name}, ${row.card.cost} LV${row.blocked ? ', unavailable' : ''}`}
+						title={row.card.name}
+						class="w-full flex items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors {row.blocked
+							? 'border-border-dark/60 bg-black/20 opacity-35 grayscale cursor-not-allowed'
+							: active
+								? 'border-white/45 bg-white/[0.07]'
+								: 'border-[#1c1c1c] bg-black/30 hover:border-white/25 hover:bg-white/[0.03]'}"
+					>
+						<i
+							class="xwing-miniatures-font xwing-miniatures-font-{slotClass} mt-0.5 shrink-0 text-sm leading-none text-secondary"
+							aria-hidden="true"
+						></i>
+						<span class="min-w-0 flex-1">
+							<span class="flex items-baseline justify-between gap-2">
+								<span class="text-xs font-sans font-semibold text-primary leading-tight break-words">
+									{row.card.name}
+								</span>
+								<span class="shrink-0 rounded border border-white/25 bg-black px-1 py-0.5 text-[9px] font-mono text-primary">
+									{row.card.cost} LV
+								</span>
 							</span>
-							{#if (card.limited ?? 0) > 0}
-								<span class="px-1.5 py-0.5 rounded bg-white/5 text-secondary border border-border-dark text-[10px] font-mono">
-									LIM {card.limited}
-								</span>
-							{/if}
-							{#if (card.restricted ?? 0) > 0}
-								<span class="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/25 text-[10px] font-mono">
-									REST {card.restricted}
-								</span>
-							{/if}
-						</div>
-					</div>
-					<div class="flex flex-col items-end gap-1.5 shrink-0">
-						<label class="flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider text-secondary cursor-pointer">
-							<Toggle
-								checked={owned}
-								onchange={(e) => collection.toggleOwned('upgrade', card.id, e)}
-								ariaLabel={`Owned: ${card.name}`}
-								size="xs"
+							<BuildGameText
+								text={upgradeEffectText(row.card)}
+								className="mt-0.5 block line-clamp-2 text-[11px] leading-snug text-secondary"
 							/>
-							<span>Own</span>
-						</label>
-						<button
-							type="button"
-							disabled={Boolean(reason)}
-							onclick={() => handleSelect(card)}
-							class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold border transition-colors {reason
-								? 'border-border-dark text-secondary/50 bg-black cursor-not-allowed'
-								: 'border-primary/50 text-primary bg-white/5 hover:bg-white/10 active:bg-white/15'}"
-							title={reason || (replace ? 'Replace with this upgrade' : 'Add this upgrade')}
-						>
-							{reason || (replace ? 'Replace' : '+ Add')}
-						</button>
-					</div>
+						</span>
+					</button>
 				</div>
 			{/each}
+		</div>
+
+		<div class="flex items-center justify-between gap-2 pt-1 text-[10px] font-mono text-secondary/50">
+			<span>{candidateRows.filter((row) => !row.blocked).length} legal · hover a row for artwork</span>
+			<span>{remainingLoadout} LV available</span>
 		</div>
 	</div>
 </div>
