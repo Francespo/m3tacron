@@ -91,7 +91,7 @@
 
 {#if expanded}
 	<section
-		class="rounded-lg border border-white/25 bg-gradient-to-b from-[#0f0f0f] to-[#080808] overflow-hidden"
+		class="rounded-lg border border-white/25 bg-terminal-panel overflow-hidden"
 		aria-label={`${pilotCard.name} loadout`}
 	>
 		<div class="p-2.5 sm:p-3 space-y-2.5">
@@ -104,7 +104,7 @@
 						<FactionIcon faction={pilotCard.faction} size="sm" className="shrink-0 mt-0.5" />
 					</div>
 					<p class="mt-0.5 text-[10px] sm:text-[11px] font-mono text-secondary/70 break-words">
-						{shipLabel} · I{pilotCard.initiative ?? 0} · {pilotCard.cost} pts
+						{shipLabel} · I{pilotCard.initiative ?? 0} · <span class="text-emerald-400">{pilotCard.cost} pts</span>
 						{#if pilotCard.is_standard_loadout}
 							· STD LOADOUT
 						{/if}
@@ -160,7 +160,7 @@
 							<StatIcon type={pilotCard.ship} size="2.25rem" color="rgba(255,255,255,0.4)" isShip={true} />
 						</div>
 					{/if}
-					<span class="absolute left-1.5 top-1.5 rounded border border-white/45 bg-black/85 px-1.5 py-0.5 text-[10px] font-mono font-bold text-white leading-none">
+					<span class="absolute left-1.5 top-1.5 rounded border border-emerald-500/50 bg-black/90 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300 leading-none">
 						{pilotCard.cost} pts
 					</span>
 				</div>
@@ -203,15 +203,15 @@
 							{/each}
 						</div>
 					{:else}
-						<div class="flex items-center gap-2 text-[10px] font-mono text-secondary/70">
+						<div class="flex items-center gap-2 text-[10px] font-mono text-violet-300/80">
 							<span class="shrink-0">{loadoutSpent}/{loadoutCap} LV</span>
 							<div class="h-1 min-w-0 flex-1 rounded-full bg-white/10 overflow-hidden">
 								<div
-									class="h-full rounded-full transition-all duration-200 {overLoadout ? 'bg-red-400' : 'bg-white/85'}"
+									class="h-full rounded-full transition-all duration-200 {overLoadout ? 'bg-red-400' : 'bg-violet-400'}"
 									style="width: {loadoutPct}%"
 								></div>
 							</div>
-							<span class="shrink-0 {overLoadout ? 'text-red-300' : ''}">
+							<span class="shrink-0 {overLoadout ? 'text-red-300' : 'text-violet-300/80'}">
 								{loadoutRemaining >= 0 ? `${loadoutRemaining} left` : `${Math.abs(loadoutRemaining)} over`}
 							</span>
 						</div>
@@ -252,7 +252,7 @@
 												</span>
 											</span>
 										{/if}
-										<span class="absolute left-1.5 top-1.5 z-10 rounded border border-white/45 bg-black/85 px-1.5 py-0.5 text-[10px] font-mono font-bold text-white leading-none">
+										<span class="absolute left-1.5 top-1.5 z-10 rounded border border-violet-500/50 bg-black/90 px-1.5 py-0.5 text-[10px] font-mono font-bold text-violet-300 leading-none">
 											{card.cost} LV
 										</span>
 									</button>
@@ -300,7 +300,7 @@
 	<button
 		type="button"
 		onclick={() => onSelectPilot(index)}
-		class="w-full text-left rounded-lg border border-[#1e1e1e] bg-gradient-to-b from-[#0d0d0d] to-[#080808] hover:border-white/30 transition-colors px-2.5 py-2 flex items-start gap-2.5"
+		class="w-full text-left rounded-lg border border-border-dark bg-terminal-panel hover:border-primary/40 hover:bg-white/[0.02] transition-colors px-2.5 py-2 flex items-start gap-2.5"
 		aria-label={`Select ${pilotCard.name} to edit loadout`}
 	>
 		<div class="relative w-8 sm:w-9 shrink-0">
@@ -324,31 +324,31 @@
 				</span>
 				<FactionIcon faction={pilotCard.faction} size="xs" className="shrink-0" />
 				<span class="text-[10px] font-mono text-secondary/60 break-words">
-					{shipLabel} · {pilotCard.cost} pts
+					{shipLabel} · <span class="text-emerald-400">{pilotCard.cost} pts</span>
 				</span>
-				<span class="ml-auto shrink-0 text-[10px] font-mono text-secondary/70">
+				<span class="ml-auto shrink-0 text-[10px] font-mono text-violet-300/80">
 					{loadoutSpent}/{loadoutCap} LV
 				</span>
 			</div>
 			<div class="flex flex-wrap items-center gap-1">
 				{#each entries as entry (entry.slotKey + ':' + entry.itemIndex)}
-					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-sans text-secondary">
+					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-border-dark bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-sans text-secondary">
 						<i
 							class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(entry.card.type)} shrink-0 text-[11px] leading-none text-secondary/80"
 							aria-hidden="true"
 						></i>
 						<span class="break-words">{entry.card.name}</span>
-						<b class="shrink-0 font-mono font-semibold text-primary">{entry.card.cost}</b>
+						<b class="shrink-0 font-mono font-semibold text-violet-300">{entry.card.cost}</b>
 					</span>
 				{/each}
 				{#each fixedCards as fixed (fixed.uid + ':' + fixed.index)}
-					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-sans text-secondary">
+					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-border-dark bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-sans text-secondary">
 						<i
 							class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(fixed.card?.type)} shrink-0 text-[11px] leading-none text-secondary/80"
 							aria-hidden="true"
 						></i>
 						<span class="break-words">{fixed.card?.name || fixed.uid}</span>
-						<b class="shrink-0 font-mono font-semibold text-primary">fixed</b>
+						<b class="shrink-0 font-mono font-semibold text-violet-300">fixed</b>
 					</span>
 				{/each}
 			</div>

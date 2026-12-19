@@ -443,10 +443,10 @@ def test_energy_restriction_and_multiple_failure_labels():
     multi_issue = next(e for e in multi["errors"] if e["code"] == "upgrade_restriction")
     assert multi_issue["requirements"] == [
         "Galactic Empire faction",
-        "Requires Boost action (Red)",
+        "Needs Boost action (Red)",
     ]
     assert "Galactic Empire faction" in multi_issue["message"]
-    assert "Requires Boost action (Red)" in multi_issue["message"]
+    assert "Needs Boost action (Red)" in multi_issue["message"]
 
 
 def test_non_limited_restriction_requires_unlimited_pilot():
@@ -481,8 +481,8 @@ def test_restriction_failures_expose_readable_requirement_labels():
         catalog,
     )
     issue = next(e for e in result["errors"] if e["code"] == "upgrade_restriction")
-    assert issue["requirements"] == ["Requires Boost action (Red)"]
-    assert "Requires Boost action (Red)" in issue["message"]
+    assert issue["requirements"] == ["Needs Boost action (Red)"]
+    assert "Needs Boost action (Red)" in issue["message"]
 
     size_result = validate_squad(
         _squad([_pilot("p1", {"talent": ["r_size"]}), _pilot("p2"), _pilot("p3")]),

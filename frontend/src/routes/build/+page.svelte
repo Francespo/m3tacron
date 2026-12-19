@@ -13,6 +13,7 @@
 	import BuildGameText from '$lib/components/build/BuildGameText.svelte';
 	import { collection } from '$lib/build/collection.svelte';
 	import { validateSquad } from '$lib/build/rules';
+	import { slotFontClass } from '$lib/build/slots';
 	import { BUILD_FORMAT_STANDARD_XWA, SQUAD_SCHEMA } from '$lib/build/types';
 	import type {
 		BuildCatalog,
@@ -20,6 +21,7 @@
 		CatalogObstacle,
 		PickerRequest,
 		SquadDocument,
+		SquadPilot,
 	} from '$lib/build/types';
 	import { formatSquadText, toXws } from '$lib/build/codec';
 	import { buildYasbUrl, INFINITE_ARENAS_PRINTER_URL } from '$lib/build/yasb';
@@ -440,6 +442,46 @@
 		return catalog?.factions.find((f) => f.xws === xws)?.name ?? xws;
 	}
 
+	interface StripPill {
+		key: string;
+		type: string;
+		name: string;
+		cost: number | null;
+		fixed: boolean;
+	}
+
+	function pilotStripPills(pilot: SquadPilot): StripPill[] {
+		const pills: StripPill[] = [];
+		for (const [slotKey, items] of Object.entries(pilot.upgrades ?? {})) {
+			(items ?? []).forEach((uid, itemIndex) => {
+				const card = catalog?.upgrades?.[uid];
+				if (!card) return;
+				pills.push({
+					key: `${slotKey}:${itemIndex}:${uid}`,
+					type: card.type || card.slot_options?.[0]?.[0] || slotKey,
+					name: card.name || uid,
+					cost: Number(card.cost ?? 0),
+					fixed: false,
+				});
+			});
+		}
+		const pilotCard = catalog?.pilots?.[pilot.id];
+		if (pilotCard?.is_standard_loadout) {
+			for (const uid of pilotCard.standard_loadout ?? []) {
+				const card = catalog?.upgrades?.[uid];
+				if (!card) continue;
+				pills.push({
+					key: `fixed:${uid}`,
+					type: card.type || card.slot_options?.[0]?.[0] || '',
+					name: card.name || uid,
+					cost: null,
+					fixed: true,
+				});
+			}
+		}
+		return pills;
+	}
+
 	const inspectorUpgradeKey = $derived.by(() => {
 		if (inspector?.kind !== 'upgrade') return '';
 		return `${inspector.pilotIndex}:${inspector.slotFilter ?? ''}:${inspector.replace?.slotKey ?? ''}:${inspector.replace?.itemIndex ?? ''}:${inspector.replace?.uid ?? ''}`;
@@ -557,8 +599,8 @@
 					<div class="flex items-center gap-2">
 						<div class="text-right">
 							<p class="text-[9px] font-mono uppercase tracking-[0.16em] text-secondary/55 leading-none">Squad points</p>
-							<p class="mt-0.5 font-mono font-bold text-xl leading-none {points > budget ? 'text-red-300' : 'text-primary'}">
-								{points}<span class="text-secondary/50 text-xs font-normal">/{budget}</span>
+							<p class="mt-0.5 font-mono font-bold text-xl leading-none {points > budget ? 'text-red-300' : 'text-emerald-400'}">
+								{points}<span class="{points > budget ? 'text-red-300/60' : 'text-emerald-400/60'} text-xs font-normal">/{budget}</span>
 							</p>
 						</div>
 						<span class="px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wider {legalityClass}">
@@ -591,49 +633,58 @@
 					<!-- Tabletop column -->
 					<main bind:this={mainEl} class="min-w-0 min-h-0 overflow-y-auto custom-scrollbar pb-24 lg:pb-2 pr-0.5 space-y-2.5">
 					{#if squad.pilots.length > 0}
-						<!-- Mobile pilot card strip (selected highlighted) -->
-						<div class="lg:hidden flex gap-1.5 overflow-x-auto custom-scrollbar pb-0.5" aria-label="Squad pilot cards">
+						<!-- Mobile pilot picker strip: real card images only; unselected pilots show equipped upgrade capsules -->
+						<div
+							class="lg:hidden flex items-start gap-2 overflow-x-auto custom-scrollbar pb-1"
+							aria-label="Squad pilot cards"
+						>
 							{#each squad.pilots as pilot, index (pilot.id + ':' + index)}
 								{@const card = catalog.pilots?.[pilot.id]}
 								{#if card}
-									{@const pval = validation?.pilots?.[index]}
-									{@const spent =
-										pval?.loadout_spent ??
-										Object.values(pilot.upgrades ?? {})
-											.flat()
-											.reduce(
-												(sum, uid) => sum + Number(catalog.upgrades?.[uid]?.cost ?? 0),
-												0,
-											)}
-									{@const cap = Number(pval?.loadout_cap ?? card.loadout ?? 0)}
-									<button
-										type="button"
-										onclick={() => selectPilot(index)}
-										aria-label={`Select ${card.name} card`}
-										aria-pressed={index === selectedPilotIndex}
-										class="flex-1 min-w-[72px] max-w-[130px] rounded-md border p-1 text-center transition-colors {index === selectedPilotIndex
-											? 'border-white/60 bg-white/[0.07] shadow-[0_0_0_1px_rgba(255,255,255,0.1)]'
-											: 'border-[#1e1e1e] bg-[#0b0b0b] hover:border-white/30'}"
-									>
-										{#if pilotImage(card)}
-											<img
-												src={pilotImage(card)}
-												alt=""
-												class="w-full aspect-[503/700] object-cover rounded border border-white/10 display-block"
-												loading="lazy"
-											/>
-										{:else}
-											<div class="w-full aspect-[503/700] rounded border border-white/10 bg-black flex items-center justify-center">
-												<FactionIcon faction={card.faction} size="sm" />
+									{@const pills = index === selectedPilotIndex ? [] : pilotStripPills(pilot)}
+									<div class="w-[128px] shrink-0 space-y-1.5" role="listitem">
+										<button
+											type="button"
+											onclick={() => selectPilot(index)}
+											aria-label={`Select ${card.name} card`}
+											aria-pressed={index === selectedPilotIndex}
+											class="block w-full rounded-md border p-1 transition-colors {index === selectedPilotIndex
+												? 'border-primary/70 bg-white/[0.06] shadow-[0_0_0_1px_rgba(255,255,255,0.14)]'
+												: 'border-border-dark bg-terminal-panel hover:border-primary/40'}"
+										>
+											{#if pilotImage(card)}
+												<img
+													src={pilotImage(card)}
+													alt=""
+													class="w-full aspect-[503/700] object-cover rounded border border-border-dark display-block"
+													loading="lazy"
+												/>
+											{:else}
+												<div class="w-full aspect-[503/700] rounded border border-border-dark bg-black flex items-center justify-center">
+													<FactionIcon faction={card.faction} size="sm" />
+												</div>
+											{/if}
+										</button>
+										{#if pills.length}
+											<div class="flex flex-wrap gap-1">
+												{#each pills as pill (pill.key)}
+													<span
+														class="inline-flex max-w-full items-center gap-1 rounded-full border border-border-dark bg-white/[0.03] px-1.5 py-0.5 text-[8px] font-sans text-secondary"
+														title={`${pill.name}${pill.fixed ? ' (fixed)' : ` ${pill.cost} LV`}`}
+													>
+														<i
+															class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(pill.type)} shrink-0 text-[10px] leading-none text-secondary/80"
+															aria-hidden="true"
+														></i>
+														<span class="truncate">{pill.name}</span>
+														<b class="shrink-0 font-mono font-semibold text-violet-300">
+															{pill.fixed ? 'fixed' : pill.cost}
+														</b>
+													</span>
+												{/each}
 											</div>
 										{/if}
-										<span class="mt-1 block truncate text-[9px] font-sans font-semibold text-primary leading-tight">
-											{card.name}
-										</span>
-										<span class="block text-[8px] font-mono text-secondary/60">
-											{spent}/{cap} LV
-										</span>
-									</button>
+									</div>
 								{/if}
 							{/each}
 						</div>
@@ -710,22 +761,42 @@
 							{#each squad.pilots as pilot, index (pilot.id + ':' + index)}
 								{@const pilotCard = catalog.pilots?.[pilot.id]}
 								{#if pilotCard}
-									<div data-pilot-index={index}>
-										<BuildPilotRow
-											{catalog}
-											{pilot}
-											{pilotCard}
-											validation={validation?.pilots?.[index]}
-											{index}
-											expanded={index === selectedPilotIndex}
-											activeSlotFilter={index === selectedPilotIndex ? activeSlotFilter : ''}
-											onSelectPilot={selectPilot}
-											onRemovePilot={removePilot}
-											onSwapPilot={openSwapPilot}
-											onOpenPicker={openUpgradePicker}
-											onSuggestLoadout={handleSuggestLoadout}
-										/>
-									</div>
+									{#if index === selectedPilotIndex}
+										<div data-pilot-index={index}>
+											<BuildPilotRow
+												{catalog}
+												{pilot}
+												{pilotCard}
+												validation={validation?.pilots?.[index]}
+												{index}
+												expanded={true}
+												activeSlotFilter={activeSlotFilter}
+												onSelectPilot={selectPilot}
+												onRemovePilot={removePilot}
+												onSwapPilot={openSwapPilot}
+												onOpenPicker={openUpgradePicker}
+												onSuggestLoadout={handleSuggestLoadout}
+											/>
+										</div>
+									{:else}
+										<!-- Headless desktop roster: collapsed rows only on lg+ so mobile never duplicates pilots -->
+										<div data-pilot-index={index} class="hidden lg:block">
+											<BuildPilotRow
+												{catalog}
+												{pilot}
+												{pilotCard}
+												validation={validation?.pilots?.[index]}
+												{index}
+												expanded={false}
+												activeSlotFilter=""
+												onSelectPilot={selectPilot}
+												onRemovePilot={removePilot}
+												onSwapPilot={openSwapPilot}
+												onOpenPicker={openUpgradePicker}
+												onSuggestLoadout={handleSuggestLoadout}
+											/>
+										</div>
+									{/if}
 								{:else}
 									<div class="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs font-mono text-red-200">
 										Unknown pilot: {pilot.id}
@@ -836,7 +907,7 @@
 														{selectedPilotCard.ship_name || selectedPilotCard.ship} · I{selectedPilotCard.initiative ?? 0}
 													</p>
 												</div>
-												<span class="shrink-0 rounded border border-white/35 bg-black px-1.5 py-0.5 text-[10px] font-mono font-bold text-primary">
+												<span class="shrink-0 rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
 													{selectedPilotCard.cost} pts
 												</span>
 											</div>
@@ -960,12 +1031,15 @@
 		<!-- Mobile bottom bar -->
 		<div class="fixed inset-x-0 bottom-0 z-[70] lg:hidden border-t border-border-dark bg-terminal-panel/95 backdrop-blur-md px-3 py-2 flex items-center gap-2">
 			<div class="min-w-0 flex-1">
-				<p class="font-mono font-bold text-sm leading-none {points > budget ? 'text-red-300' : 'text-primary'}">
-					{points}<span class="text-secondary/50 font-normal text-xs">/{budget}</span>
+				<p class="font-mono font-bold text-sm leading-none {points > budget ? 'text-red-300' : 'text-emerald-400'}">
+					{points}<span class="{points > budget ? 'text-red-300/60' : 'text-emerald-400/60'} font-normal text-xs">/{budget}</span>
 					<span class="ml-1.5 text-[9px] font-mono px-1.5 py-0.5 rounded border {legalityClass}">{legalityLabel}</span>
 				</p>
 				<p class="mt-0.5 text-[10px] font-mono text-secondary/60 truncate">
-					{shipCount} ships · {selectedObstacles.length}/{requiredObstacles} obstacles · {remaining >= 0 ? `${remaining} pts free` : `${Math.abs(remaining)} over`}
+					{shipCount} ships · {selectedObstacles.length}/{requiredObstacles} obstacles ·
+					<span class={remaining >= 0 ? 'text-emerald-400/80' : 'text-red-300'}>
+						{remaining >= 0 ? `${remaining} pts free` : `${Math.abs(remaining)} over`}
+					</span>
 				</p>
 			</div>
 			<button

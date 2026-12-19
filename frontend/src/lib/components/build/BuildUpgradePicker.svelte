@@ -87,20 +87,22 @@
 			.replace(/\s+/g, ' ');
 	}
 
-	function blockReasons(card: CatalogUpgrade): string[] {
-		const reasons: string[] = [];
+	function blockStatus(card: CatalogUpgrade): {
+		reasons: string[];
+		requirementFailures: string[];
+	} {
 		const requirementFailures = upgradeRequirementFailures(
 			card,
 			pilotCard,
 			otherCards,
 			catalog,
 		);
-		reasons.push(...requirementFailures);
+		const otherReasons: string[] = [];
 
 		const options = upgradeSlotOptions(card);
-		if (!options.length) reasons.push('No slots');
+		if (!options.length) otherReasons.push('No slots');
 		else if (!options.some((option) => slotOptionsFit(option, remainingSlots))) {
-			reasons.push('No free slot');
+			otherReasons.push('No free slot');
 		}
 		const cardKey = normalizeName(card.name || card.id);
 		if (
@@ -108,7 +110,7 @@
 				(existing) => existing.id === card.id || normalizeName(existing.name) === cardKey,
 			)
 		) {
-			reasons.push('Already equipped');
+			otherReasons.push('Already equipped');
 		}
 		const entry = counts.get(cardKey);
 		let existingCount = entry?.count ?? 0;
@@ -118,16 +120,21 @@
 		const newCount = existingCount + 1;
 		const limitedCaps = [card.limited ?? 0, entry?.limitedCap ?? 0].filter((n) => n > 0);
 		if (limitedCaps.length && newCount > Math.min(...limitedCaps)) {
-			reasons.push(`Limited ${Math.min(...limitedCaps)} reached`);
+			otherReasons.push(`Limited ${Math.min(...limitedCaps)} reached`);
 		}
 		const restrictedCaps = [card.restricted ?? 0, entry?.restrictedCap ?? 0].filter((n) => n > 0);
 		if (restrictedCaps.length && newCount > Math.min(...restrictedCaps)) {
-			reasons.push(`Restricted ${Math.min(...restrictedCaps)} reached`);
+			otherReasons.push(`Restricted ${Math.min(...restrictedCaps)} reached`);
 		}
 		if (baseSpent + Number(card.cost ?? 0) > loadoutCap) {
-			reasons.push('Over budget');
+			otherReasons.push('Over budget');
 		}
-		return [...new Set(reasons)];
+		const requirements = [...new Set(requirementFailures)];
+		const other = [...new Set(otherReasons)];
+		return {
+			requirementFailures: requirements,
+			reasons: [...new Set([...requirements, ...other])],
+		};
 	}
 
 	const candidateRows = $derived.by(() => {
@@ -162,8 +169,18 @@
 				return true;
 			})
 			.map((card) => {
-				const reasons = blockReasons(card);
-				return { card, reasons, reason: reasons.join(' · '), blocked: reasons.length > 0 };
+				const status = blockStatus(card);
+				const rowReason = status.requirementFailures.length
+					? status.requirementFailures.join(' · ')
+					: status.reasons.join(' · ');
+				return {
+					card,
+					reasons: status.reasons,
+					requirementFailures: status.requirementFailures,
+					reason: rowReason,
+					fullReason: status.reasons.join(' · '),
+					blocked: status.reasons.length > 0,
+				};
 			});
 
 		// Owner v2: always sort by cost ascending, then title.
@@ -182,7 +199,7 @@
 	);
 	const detailCard = $derived(previewRow?.card ?? (replace ? oldCard : null));
 	const detailBlocked = $derived(previewRow ? previewRow.blocked : true);
-	const detailBlockedReason = $derived(previewRow?.reason ?? '');
+	const detailBlockedReason = $derived(previewRow?.fullReason ?? '');
 	const detailSides = $derived(
 		upgradeSides(detailCard).filter((side) => String(side.ability ?? '').trim()),
 	);
@@ -221,7 +238,7 @@
 	}
 
 	function handleSelect(card: CatalogUpgrade) {
-		if (blockReasons(card).length) return;
+		if (blockStatus(card).reasons.length) return;
 		onSelect(card, targetSlotKey(card));
 	}
 
@@ -262,10 +279,10 @@
 		</div>
 
 		<div class="flex items-center justify-between gap-2">
-			<span class="inline-flex items-center rounded border border-white/25 bg-white/5 px-1.5 py-0.5 text-[10px] font-mono text-primary">
+			<span class="inline-flex items-center rounded border border-violet-500/35 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-mono text-violet-300">
 				{remainingLoadout} LV available
 			</span>
-			<span class="text-[10px] font-mono text-secondary/60 truncate">
+			<span class="text-[10px] font-mono text-violet-300/75 truncate">
 				{baseSpent} / {loadoutCap} LV used
 				{#if replace && oldCard}
 					· replacing {oldCard.name}
@@ -293,7 +310,7 @@
 					<span class="text-secondary/60" aria-hidden="true">×</span>
 				</button>
 			{/if}
-			<span class="inline-flex items-center rounded border border-border-dark px-2 py-1 text-[10px] font-mono text-secondary">
+			<span class="inline-flex items-center rounded border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[10px] font-mono text-violet-300">
 				LV ≤ {remainingLoadout}
 			</span>
 			<span class="inline-flex items-center rounded border border-border-dark px-2 py-1 text-[10px] font-mono text-secondary">
@@ -319,7 +336,7 @@
 		<!-- Selected / hovered card detail: Infinite Arenas artwork only + full rules text -->
 		{#if detailCard}
 			<div
-				class="rounded-lg border border-white/12 bg-black overflow-hidden flex flex-col"
+				class="rounded-lg border border-border-dark bg-terminal-panel overflow-hidden flex flex-col"
 				style="height: min(350px, 42vh)"
 				aria-live="polite"
 			>
@@ -354,7 +371,7 @@
 								{#if (detailCard.restricted ?? 0) > 0}· REST {detailCard.restricted}{/if}
 							</p>
 						</div>
-						<span class="shrink-0 rounded border border-white/35 bg-black px-1.5 py-0.5 text-[10px] font-mono font-bold text-primary">
+						<span class="shrink-0 rounded border border-violet-500/35 bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-violet-300">
 							{detailCard.cost} LV
 						</span>
 					</div>
@@ -386,17 +403,15 @@
 						{/if}
 					</div>
 
-					<p class="shrink-0 border-t border-white/10 pt-1.5 text-[10px] font-mono text-secondary/70 leading-snug">
-						<span class="text-secondary/90">Requirements:</span>
-						{#if detailRequirements.length}
+					{#if detailRequirements.length}
+						<p class="shrink-0 border-t border-border-dark pt-1.5 text-[10px] font-mono text-secondary/70 leading-snug">
+							<span class="text-secondary/90">Requirements:</span>
 							{detailRequirements.join(' · ')}
-						{:else}
-							None beyond the {detailSlotLabel} slot
-						{/if}
-					</p>
+						</p>
+					{/if}
 
 					{#if previewRow?.blocked}
-						<p class="shrink-0 text-[10px] font-mono text-red-200/80 leading-snug">
+						<p class="shrink-0 text-[10px] font-mono text-red-300/80 leading-snug">
 							Unavailable: {detailBlockedReason}
 						</p>
 					{/if}
@@ -412,7 +427,7 @@
 							<span>Owned</span>
 						</label>
 						{#if previewRow && !previewRow.blocked}
-							<span class="text-[10px] font-mono text-secondary/50">
+							<span class="text-[10px] font-mono text-emerald-400/75">
 								Legal for this pilot
 							</span>
 						{/if}
@@ -486,8 +501,8 @@
 						class="w-full flex items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors {row.blocked
 							? 'border-border-dark/60 bg-black/20 grayscale cursor-not-allowed'
 							: active
-								? 'border-white/45 bg-white/[0.07]'
-								: 'border-[#1c1c1c] bg-black/30 hover:border-white/25 hover:bg-white/[0.03]'}"
+								? 'border-primary/45 bg-white/[0.07]'
+								: 'border-border-dark bg-terminal-panel hover:border-primary/30 hover:bg-white/[0.03]'}"
 					>
 						<i
 							class="xwing-miniatures-font xwing-miniatures-font-{slotClass} mt-0.5 shrink-0 text-base leading-none {row.blocked ? 'text-secondary/50 opacity-40' : 'text-secondary'}"
@@ -498,7 +513,7 @@
 								<span class="min-w-0 text-xs font-sans font-semibold text-primary leading-tight break-words">
 									{row.card.name}
 								</span>
-								<span class="shrink-0 rounded border border-white/25 bg-black px-1 py-0.5 text-[9px] font-mono text-primary">
+								<span class="shrink-0 rounded border border-violet-500/30 bg-violet-500/15 px-1 py-0.5 text-[9px] font-mono text-violet-300">
 									{row.card.cost} LV
 								</span>
 							</span>

@@ -143,7 +143,7 @@ def test_catalog_and_manifest_expose_restrictions_with_readable_requirements():
         {"action": {"type": "Lock", "difficulty": "White"}},
     ]
     assert any("Galactic Republic" in label for label in sync["requirements"])
-    assert any("Requires Target Lock action" in label for label in sync["requirements"])
+    assert any("Needs Target Lock action" in label for label in sync["requirements"])
 
     # Cards with no restrictions expose an empty readable requirements list.
     assert catalog["upgrades"]["shieldupgrade"]["restrictions"] == []

@@ -320,8 +320,8 @@ def _action_display(required: Any) -> str:
     display = _ACTION_DISPLAY_NAMES.get(req_type.casefold(), req_type)
     difficulty = str(required.get("difficulty") or "").strip()
     if difficulty:
-        return f"Requires {display} action ({difficulty})"
-    return f"Requires {display} action"
+        return f"Needs {display} action ({difficulty})"
+    return f"Needs {display} action"
 
 
 def _threshold_display(expr: Any) -> str:

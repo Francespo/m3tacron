@@ -334,8 +334,8 @@ function actionDisplay(required: unknown): string {
 	const display = ACTION_DISPLAY_NAMES[reqType.toLowerCase()] ?? reqType;
 	const difficulty = String(rec.difficulty ?? '').trim();
 	return difficulty
-		? `Requires ${display} action (${difficulty})`
-		: `Requires ${display} action`;
+		? `Needs ${display} action (${difficulty})`
+		: `Needs ${display} action`;
 }
 
 function thresholdDisplay(expr: unknown): string {

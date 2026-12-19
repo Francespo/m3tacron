@@ -319,7 +319,7 @@
 
 	<div class="shrink-0 max-h-[52%] overflow-y-auto custom-scrollbar p-3 pb-2">
 		{#if previewPilot}
-			<div class="rounded-lg border border-white/12 bg-black overflow-hidden" aria-live="polite">
+			<div class="rounded-lg border border-border-dark bg-terminal-panel overflow-hidden" aria-live="polite">
 				{#if pilotArtwork(previewPilot)}
 					<img
 						src={pilotArtwork(previewPilot)}
@@ -341,13 +341,13 @@
 							</h3>
 							<p class="mt-0.5 text-[10px] font-mono text-secondary/70 break-words">
 								{previewPilot.ship_name || previewPilot.ship} · I{previewPilot.initiative ?? 0}
-								· LV {previewPilot.loadout ?? 0}
+								· <span class="text-violet-300/85">LV {previewPilot.loadout ?? 0}</span>
 								{#if (previewPilot.limited ?? 0) > 0}· LIM {previewPilot.limited}{/if}
 								{#if (previewPilot.restricted ?? 0) > 0}· REST {previewPilot.restricted}{/if}
 							</p>
 						</div>
 						<div class="shrink-0 flex flex-col items-end gap-1">
-							<span class="rounded border border-white/35 bg-black px-1.5 py-0.5 text-[10px] font-mono font-bold text-primary">
+							<span class="rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
 								{previewPilot.cost} pts
 							</span>
 							{#if previewPilot.is_standard_loadout}
@@ -387,7 +387,7 @@
 							<span>Owned</span>
 						</label>
 						{#if previewRow}
-							<span class="text-[10px] font-mono text-secondary/50 truncate">
+							<span class="text-[10px] font-mono truncate {previewRow.blocked ? 'text-red-300/80' : 'text-emerald-400/75'}">
 								{previewRow.blocked ? previewRow.reason : `I${previewPilot.initiative ?? 0} · ${previewPilot.faction}`}
 							</span>
 						{/if}
@@ -438,8 +438,8 @@
 						class="w-full flex items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors {row.blocked
 							? 'border-border-dark/60 bg-black/20 grayscale cursor-not-allowed'
 							: active
-								? 'border-white/45 bg-white/[0.07]'
-								: 'border-[#1c1c1c] bg-black/30 hover:border-white/25 hover:bg-white/[0.03]'}"
+								? 'border-primary/45 bg-white/[0.07]'
+								: 'border-border-dark bg-terminal-panel hover:border-primary/30 hover:bg-white/[0.03]'}"
 					>
 						<FactionIcon
 							faction={row.pilot.faction}
@@ -452,10 +452,10 @@
 									{row.pilot.name}
 								</span>
 								<span class="shrink-0 flex items-center gap-1">
-									<span class="rounded border border-white/25 bg-black px-1 py-0.5 text-[9px] font-mono text-primary">
+									<span class="rounded border border-emerald-500/30 bg-emerald-500/15 px-1 py-0.5 text-[9px] font-mono text-emerald-300">
 										{row.pilot.cost} pts
 									</span>
-									<span class="text-[9px] font-mono text-secondary/55">
+									<span class="text-[9px] font-mono text-violet-300/85">
 										LV {row.pilot.loadout ?? 0}
 									</span>
 								</span>
