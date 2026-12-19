@@ -1212,6 +1212,62 @@
       "has_standard_pilots": false,
       "epic": true
     },
+    "customizedn1starfighter": {
+      "name": "Customized N-1 Starfighter",
+      "xws": "customizedn1starfighter",
+      "size": "Small",
+      "icon": "https://infinitearenas.com/xw2/images/shipicons/galactic-republic/I_Royal_Naboo_N-1_Starfighter.png",
+      "stats": [
+        {
+          "arc": "Front Arc",
+          "type": "attack",
+          "value": 2
+        },
+        {
+          "type": "agility",
+          "value": 2
+        },
+        {
+          "type": "hull",
+          "value": 3
+        },
+        {
+          "type": "shields",
+          "value": 2
+        }
+      ],
+      "actions": [
+        {
+          "difficulty": "White",
+          "type": "Focus"
+        },
+        {
+          "difficulty": "White",
+          "type": "Lock"
+        },
+        {
+          "type": "Boost",
+          "linked": {
+            "difficulty": "Red",
+            "type": "Evade"
+          },
+          "difficulty": "White"
+        },
+        {
+          "type": "Barrel Roll",
+          "linked": {
+            "difficulty": "Red",
+            "type": "Evade"
+          },
+          "difficulty": "White"
+        }
+      ],
+      "factions": [
+        "scumandvillainy"
+      ],
+      "has_standard_pilots": false,
+      "epic": true
+    },
     "customizedyt1300lightfreighter": {
       "name": "Customized YT-1300 Light Freighter",
       "xws": "customizedyt1300lightfreighter",
@@ -7739,6 +7795,111 @@
       "shipAbility": {
         "name": "Overdrive Burners",
         "text": "While you defend, if your revealed maneuver is speed 3-5, roll 1 additional defense die."
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false
+    },
+    "r5d4": {
+      "name": "R5D4",
+      "xws": "r5d4",
+      "initiative": 0,
+      "limited": 1,
+      "cost": 28,
+      "ship": "customizedn1starfighter",
+      "faction": "scumandvillainy",
+      "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/pilots/r5d4.png",
+      "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/pilots/r5d4.png",
+      "caption": "Frightened Astromech",
+      "ability": "While you defend, if the attacker is in your [Full Rear Arc], you may spend any number of calculate tokens to change that many blank results to [Evade] results.",
+      "shipAbility": {
+        "name": "Blackmarket Modifications",
+        "text": "You can equip 1 [Illicit] or [Modification] upgrade."
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false
+    },
+    "themandalorian-customizedn1starfighter": {
+      "name": "The Mandalorian",
+      "xws": "themandalorian-customizedn1starfighter",
+      "initiative": 5,
+      "limited": 1,
+      "cost": 40,
+      "ship": "customizedn1starfighter",
+      "faction": "scumandvillainy",
+      "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/pilots/themandalorian-customizedn1starfighter.png",
+      "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/pilots/themandalorian-customizedn1starfighter.png",
+      "caption": "Clan Mudhorn",
+      "ability": "While you defend or perform a primary attack, if there are 2 or more enemy ships in your [Front Arc] at range 0-2, you may add 1 [Focus] result.",
+      "shipAbility": {
+        "name": "Blackmarket Modifications",
+        "text": "You can equip 1 [Illicit] or [Modification] upgrade."
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false
+    },
+    "leemakai-customizedn1starfighter": {
+      "name": "Leema Kai",
+      "xws": "leemakai-customizedn1starfighter",
+      "initiative": 5,
+      "limited": 1,
+      "cost": 34,
+      "ship": "customizedn1starfighter",
+      "faction": "scumandvillainy",
+      "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/pilots/leemakai-customizedn1starfighter.png",
+      "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/pilots/leemakai-customizedn1starfighter.png",
+      "caption": "J-Sec Office",
+      "ability": "Before you engage, if you are not in any enemy ship's [Front Arc], you may acquire a lock on an enemy ship in your [Full Front Arc].",
+      "shipAbility": {
+        "name": "Blackmarket Modifications",
+        "text": "You can equip 1 [Illicit] or [Modification] upgrade."
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false
+    },
+    "thetwins": {
+      "name": "The Twins",
+      "xws": "thetwins",
+      "initiative": 3,
+      "limited": 2,
+      "cost": 30,
+      "ship": "customizedn1starfighter",
+      "faction": "scumandvillainy",
+      "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/pilots/thetwins.png",
+      "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/pilots/thetwins.png",
+      "caption": "Children of Ryloth",
+      "ability": "After a friendly The Twins ship or ship equipped with The Twins receives a non-lock red or green token, if you do not have a token of the same type, you must gain a matching token.",
+      "shipAbility": {
+        "name": "Blackmarket Modifications",
+        "text": "You can equip 1 [Illicit] or [Modification] upgrade."
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false
+    },
+    "sectorwarlord": {
+      "name": "Sector Warlord",
+      "xws": "sectorwarlord",
+      "initiative": 2,
+      "limited": 2,
+      "cost": 30,
+      "ship": "customizedn1starfighter",
+      "faction": "scumandvillainy",
+      "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/pilots/sectorwarlord.png",
+      "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/pilots/sectorwarlord.png",
+      "caption": "Refined Collector",
+      "ability": "After you defend, if you modified 1 or more [Focus] results, you may perform a [Barrel Roll] or [Boost] action.",
+      "shipAbility": {
+        "name": "Blackmarket Modifications",
+        "text": "You can equip 1 [Illicit] or [Modification] upgrade."
       },
       "standard": false,
       "extended": false,
@@ -19867,6 +20028,63 @@
         }
       ]
     },
+    "r5d4": {
+      "name": "R5-D4",
+      "xws": "r5d4",
+      "limited": 1,
+      "cost": {
+        "value": 4
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false,
+      "sides": [
+        {
+          "title": "R5-D4",
+          "type": "Astromech",
+          "ability": "After you gain a fore reinforce token, gain 1 deplete token.",
+          "slots": [
+            "Astromech"
+          ],
+          "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/upgrades/r5d4.png",
+          "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/upgrades/r5d4.png",
+          "grants": [
+            {
+              "type": "action",
+              "value": {
+                "type": "Reinforce",
+                "difficulty": "White"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "r3agromech": {
+      "name": "R3 Agromech",
+      "xws": "r3agromech",
+      "limited": 0,
+      "cost": {
+        "value": 2
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false,
+      "sides": [
+        {
+          "title": "R3 Astromech",
+          "type": "Astromech",
+          "ability": "After you perform an attack that misses, if you are not stressed, you must receive 1 stress token to acquire a lock on the defender.",
+          "slots": [
+            "Astromech"
+          ],
+          "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/upgrades/r3agromech.png",
+          "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/upgrades/r3agromech.png"
+        }
+      ]
+    },
     "heavylasercannon": {
       "name": "Heavy Laser Cannon",
       "xws": "heavylasercannon",
@@ -25173,6 +25391,54 @@
           ],
           "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/upgrades/leebo-rsl.png",
           "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/upgrades/leebo-rsl.png"
+        }
+      ]
+    },
+    "thetwins": {
+      "name": "The Twins",
+      "xws": "thetwins",
+      "limited": 2,
+      "cost": {
+        "value": 6
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false,
+      "sides": [
+        {
+          "title": "The Twins",
+          "type": "Crew",
+          "ability": "After a friendly The Twins ship or ship equipped with The Twins receives a non-lock red or green token, if you do not have a token of the same type, you must gain a matching token.",
+          "slots": [
+            "Crew"
+          ],
+          "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/upgrades/thetwins.png",
+          "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/upgrades/thetwins.png"
+        }
+      ]
+    },
+    "thearmorer": {
+      "name": "The Armorer",
+      "xws": "thearmorer",
+      "limited": 1,
+      "cost": {
+        "value": 4
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false,
+      "sides": [
+        {
+          "title": "The Armorer",
+          "type": "Crew",
+          "ability": "After you perform an attack, if the defender was destroyed, place 1 evade token on this card, then you may repair 1 damage card. At the start of the Engagement Phase, you may remove 1 evade token from this card to gain 1 matching token.",
+          "slots": [
+            "Crew"
+          ],
+          "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/upgrades/thearmorer.png",
+          "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/upgrades/thearmorer.png"
         }
       ]
     },
@@ -32872,6 +33138,44 @@
                 "type": "Cloak",
                 "difficulty": "Red"
               }
+            }
+          ]
+        }
+      ]
+    },
+    "pelismasterpiece": {
+      "name": "Peli's Masterpiece",
+      "xws": "pelismasterpiece",
+      "limited": 1,
+      "cost": {
+        "value": 6
+      },
+      "standard": false,
+      "extended": false,
+      "epic": true,
+      "valid_in_standard": false,
+      "sides": [
+        {
+          "title": "Peli's Masterpiece",
+          "type": "Title",
+          "ability": "Action: Spend 1 [Charge] to perform a [SLAM] action. While you perform a primary attack, if the defender is in your [Bullseye Arc], you may roll 1 additional attack die. You can equip The Child.",
+          "slots": [
+            "Title"
+          ],
+          "image": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/En/upgrades/pelismasterpiece.png",
+          "artwork": "https://raw.githubusercontent.com/SogeMoge/x-wing2.0-project-goldenrod/2.0-legacy/src/images/Art/upgrades/pelismasterpiece.png",
+          "grants": [
+            {
+              "type": "slot",
+              "value": "Crew",
+              "amount": 1,
+              "restrictions": [
+                {
+                  "upgrades": [
+                    "thechild"
+                  ]
+                }
+              ]
             }
           ]
         }
