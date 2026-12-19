@@ -17,18 +17,21 @@ from ..utils.xwing_data.core import load_factions
 from ..utils.xwing_data.pilots import load_all_pilots
 from ..utils.xwing_data.ships import load_all_ships
 from ..utils.xwing_data.upgrades import load_all_upgrades
+from .obstacles import default_standard_obstacles, standard_obstacle_catalog
 from .schemas import (
     BUILD_FORMAT_STANDARD_XWA,
     BuildCatalogResponse,
     BuildFormatInfo,
     BuildRules,
     CatalogFaction,
+    CatalogObstacle,
     CatalogPilot,
     CatalogShip,
     CatalogUpgrade,
     CatalogUpgradeSide,
 )
 from .slots import canonical_slot
+from .yasb_ids import load_yasb_ids
 
 
 def _int_or_zero(value: Any) -> int:
@@ -98,6 +101,10 @@ def _build_catalog() -> dict[str, Any]:
     raw_ships = load_all_ships(ds)
     raw_factions = load_factions()
 
+    yasb_ids = load_yasb_ids()
+    yasb_pilot_ids = yasb_ids["pilots"]
+    yasb_upgrade_ids = yasb_ids["upgrades"]
+
     standard_pilots: dict[str, dict[str, Any]] = {}
     used_ships: dict[str, set[str]] = {}
 
@@ -146,6 +153,7 @@ def _build_catalog() -> dict[str, Any]:
             extended=bool(p.get("extended", False)),
             standard_loadout=list(fixed) if isinstance(fixed, list) else None,
             is_standard_loadout=is_standard_loadout,
+            yasb_id=yasb_pilot_ids.get(pid),
         )
         standard_pilots[pid] = pilot.model_dump()
         if ship_xws:
@@ -198,6 +206,7 @@ def _build_catalog() -> dict[str, Any]:
             standard_loadout_only=bool(u.get("standard_loadout_only", False)),
             image=u.get("image") or "",
             artwork=u.get("artwork") or "",
+            yasb_id=yasb_upgrade_ids.get(uid),
         )
         standard_upgrades[uid] = upgrade.model_dump()
 
@@ -235,6 +244,11 @@ def _build_catalog() -> dict[str, Any]:
     for f_xws in sorted(pilot_factions - listed):
         factions.append(CatalogFaction(xws=f_xws, name=f_xws).model_dump())
 
+    obstacles = [
+        CatalogObstacle(**entry).model_dump()
+        for entry in standard_obstacle_catalog()
+    ]
+
     points_date, points_version = _points_metadata()
     rules = BuildRules()
     format_info = BuildFormatInfo()
@@ -252,6 +266,8 @@ def _build_catalog() -> dict[str, Any]:
         "ships": ships,
         "pilots": standard_pilots,
         "upgrades": standard_upgrades,
+        "obstacles": obstacles,
+        "default_obstacles": default_standard_obstacles(),
     }
     digest = hashlib.sha256(
         json.dumps(

@@ -148,6 +148,40 @@ def _normalize_upgrades_for_pilot(
     return grouped
 
 
+def _normalize_obstacles(raw: Any, catalog: dict[str, Any]) -> list[str]:
+    """Normalize XWS obstacle ids/objects against the Standard obstacle catalog."""
+    if raw is None:
+        return []
+    items: list[Any]
+    if isinstance(raw, str):
+        items = [part for part in raw.split(",")]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        return []
+    lookup: dict[str, str] = {}
+    for entry in catalog.get("obstacles") or []:
+        if not isinstance(entry, dict):
+            continue
+        oid = str(entry.get("id") or "").strip()
+        if not oid:
+            continue
+        lookup[oid] = oid
+        lookup[oid.lower()] = oid
+        name = str(entry.get("name") or "").strip()
+        if name:
+            lookup[name.casefold()] = oid
+    resolved: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            item = item.get("xws") or item.get("id") or item.get("name") or ""
+        value = str(item or "").strip()
+        if not value:
+            continue
+        resolved.append(lookup.get(value) or lookup.get(value.lower()) or lookup.get(value.casefold()) or value)
+    return resolved
+
+
 def normalize_squad(raw: Any, catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     """Normalize any XWS-like squad payload into m3tacron.squad.v1."""
     if hasattr(raw, "model_dump"):
@@ -212,6 +246,7 @@ def normalize_squad(raw: Any, catalog: dict[str, Any] | None = None) -> dict[str
         "faction": faction,
         "name": str(name or ""),
         "pilots": pilots,
+        "obstacles": _normalize_obstacles(raw.get("obstacles"), catalog),
         "vendor": vendor,
     }
 
@@ -253,12 +288,15 @@ def to_xws(
     m3_meta.update({"version": 1, "schema": SQUAD_SCHEMA, "format": BUILD_FORMAT_STANDARD_XWA})
     vendor["m3tacron"] = m3_meta
 
-    return {
+    xws: dict[str, Any] = {
         "name": normalized.get("name") or "",
         "faction": normalized.get("faction") or "",
         "pilots": xws_pilots,
-        "vendor": vendor,
     }
+    if normalized.get("obstacles"):
+        xws["obstacles"] = list(normalized.get("obstacles") or [])
+    xws["vendor"] = vendor
+    return xws
 
 
 def encode_share_d(squad: Any, catalog: dict[str, Any] | None = None) -> str:
@@ -270,6 +308,7 @@ def encode_share_d(squad: Any, catalog: dict[str, Any] | None = None) -> str:
         "faction": normalized.get("faction") or "",
         "name": normalized.get("name") or "",
         "pilots": normalized.get("pilots") or [],
+        "obstacles": normalized.get("obstacles") or [],
     }
     raw = json.dumps(compact, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -350,6 +389,11 @@ def format_squad_text(
     normalized = normalize_squad(squad, catalog)
     pilots_catalog = catalog.get("pilots") or {}
     upgrades_catalog = catalog.get("upgrades") or {}
+    obstacles_catalog = {
+        str(entry.get("id")): entry
+        for entry in (catalog.get("obstacles") or [])
+        if isinstance(entry, dict) and entry.get("id")
+    }
 
     if validation is None:
         from .rules import validate_squad
@@ -383,4 +427,12 @@ def format_squad_text(
                 lines.append(
                     f"  {slot}: {card.get('name') or uid} ({card.get('cost', 0)})"
                 )
+    obstacle_names = [
+        (obstacles_catalog.get(oid) or {}).get("name") or oid
+        for oid in (normalized.get("obstacles") or [])
+    ]
+    lines.append("")
+    lines.append(
+        f"Obstacles: {', '.join(obstacle_names)}" if obstacle_names else "Obstacles: none"
+    )
     return "\n".join(lines).rstrip() + "\n"

@@ -124,6 +124,36 @@ function normalizeUpgradesForPilot(
 	return grouped;
 }
 
+function normalizeObstacles(raw: unknown, catalog: BuildCatalog): string[] {
+	if (raw === null || raw === undefined) return [];
+	let items: unknown[];
+	if (typeof raw === 'string') items = raw.split(',');
+	else if (Array.isArray(raw)) items = raw;
+	else return [];
+	const lookup = new Map<string, string>();
+	for (const entry of catalog.obstacles ?? []) {
+		if (!entry?.id) continue;
+		const id = String(entry.id).trim();
+		if (!id) continue;
+		lookup.set(id, id);
+		lookup.set(id.toLowerCase(), id);
+		const name = String(entry.name ?? '').trim();
+		if (name) lookup.set(name.toLowerCase(), id);
+	}
+	const resolved: string[] = [];
+	for (const item of items) {
+		let value: unknown = item;
+		if (item && typeof item === 'object' && !Array.isArray(item)) {
+			const rec = item as Record<string, unknown>;
+			value = rec.xws ?? rec.id ?? rec.name ?? '';
+		}
+		const text = String(value ?? '').trim();
+		if (!text) continue;
+		resolved.push(lookup.get(text) ?? lookup.get(text.toLowerCase()) ?? text);
+	}
+	return resolved;
+}
+
 export function normalizeSquad(raw: unknown, catalog: BuildCatalog): SquadDocument {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		throw new BuildCodecError('Squad document must be a JSON object.');
@@ -169,6 +199,7 @@ export function normalizeSquad(raw: unknown, catalog: BuildCatalog): SquadDocume
 		faction,
 		name: String(rawName),
 		pilots,
+		obstacles: normalizeObstacles(rec.obstacles, catalog),
 		vendor,
 	};
 }
@@ -208,12 +239,14 @@ export function toXws(
 		schema: SQUAD_SCHEMA,
 		format: BUILD_FORMAT_STANDARD_XWA,
 	};
-	return {
+	const xws: Record<string, unknown> = {
 		name: normalized.name,
 		faction: normalized.faction,
 		pilots,
-		vendor,
 	};
+	if (normalized.obstacles?.length) xws.obstacles = [...normalized.obstacles];
+	xws.vendor = vendor;
+	return xws;
 }
 
 function encodeBase64Url(text: string): string {
@@ -253,6 +286,7 @@ export function encodeShareD(squad: SquadDocument, catalog: BuildCatalog): strin
 		faction: normalized.faction,
 		name: normalized.name,
 		pilots: normalized.pilots,
+		obstacles: normalized.obstacles ?? [],
 	};
 	return encodeBase64Url(JSON.stringify(compact));
 }
@@ -375,5 +409,12 @@ export function formatSquadText(
 			}
 		}
 	});
+	const obstacleNames = new Map<string, string>();
+	for (const entry of catalog.obstacles ?? []) {
+		if (entry?.id) obstacleNames.set(entry.id, entry.name || entry.id);
+	}
+	const obstacles = (normalized.obstacles ?? []).map((id) => obstacleNames.get(id) || id);
+	lines.push('');
+	lines.push(obstacles.length ? `Obstacles: ${obstacles.join(', ')}` : 'Obstacles: none');
 	return lines.join('\n').replace(/\n+$/, '') + '\n';
 }

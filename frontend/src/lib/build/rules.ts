@@ -862,6 +862,63 @@ export function validateSquad(squad: SquadDocument, catalog: BuildCatalog): Vali
 	}
 
 	const shipCount = rawPilots.length;
+
+	// Standard obstacle selection: exactly three unique obstacles from the
+	// official non-Epic pool.
+	const obstaclesRequired = asInt(rules.obstacles_required, 3);
+	const obstaclesCatalog = new Map<string, { name: string; standard: boolean }>();
+	for (const entry of catalog.obstacles ?? []) {
+		if (entry?.id) {
+			obstaclesCatalog.set(entry.id, {
+				name: entry.name || entry.id,
+				standard: entry.standard !== false,
+			});
+		}
+	}
+	const rawObstacles = Array.isArray(squad.obstacles) ? squad.obstacles : [];
+	const obstacleIds = rawObstacles.map((value) => String(value ?? '').trim());
+	if (obstacleIds.length !== obstaclesRequired) {
+		addError(
+			'obstacles_count',
+			`Select exactly ${obstaclesRequired} unique obstacles for Standard play (${obstacleIds.length} selected).`,
+			'obstacles',
+		);
+	}
+	const seenObstacles = new Set<string>();
+	obstacleIds.forEach((obstacleId, obstacleIndex) => {
+		const obstaclePath = `obstacles[${obstacleIndex}]`;
+		if (!obstacleId) {
+			addError('unknown_obstacle', 'Obstacle selection contains an empty id.', obstaclePath);
+			return;
+		}
+		const obstacleCard = obstaclesCatalog.get(obstacleId);
+		if (!obstacleCard) {
+			addError('unknown_obstacle', `Unknown obstacle: ${obstacleId}`, obstaclePath, null, obstacleId);
+			return;
+		}
+		if (!obstacleCard.standard) {
+			addError(
+				'obstacle_not_standard',
+				`${obstacleCard.name} is not legal in Standard.`,
+				obstaclePath,
+				null,
+				obstacleId,
+			);
+		}
+		const key = obstacleId.toLowerCase();
+		if (seenObstacles.has(key)) {
+			addError(
+				'duplicate_obstacle',
+				`A player may not select two of the same obstacle: ${obstacleCard.name}.`,
+				obstaclePath,
+				null,
+				obstacleId,
+			);
+		} else {
+			seenObstacles.add(key);
+		}
+	});
+
 	if (shipCount > maxShips) {
 		addError('max_ships', `Squads can include at most ${maxShips} ships (${shipCount} included).`, 'squad');
 	}

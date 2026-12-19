@@ -58,4 +58,5 @@ def get_build_config() -> BuildConfigResponse:
         discovery_enabled=discovery_enabled,
         suggestion_provider=provider,
         proof_thresholds=get_proof_thresholds(),
+        default_obstacles=list(catalog.get("default_obstacles") or []),
     )

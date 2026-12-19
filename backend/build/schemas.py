@@ -30,6 +30,7 @@ class SquadDocument(BaseModel):
     faction: str = ""
     name: str = ""
     pilots: list[SquadPilot] = Field(default_factory=list)
+    obstacles: list[str] = Field(default_factory=list)
     vendor: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -40,6 +41,7 @@ class BuildRules(BaseModel):
     min_points: int = 46
     min_ships: int = 3
     max_ships: int = 8
+    obstacles_required: int = 3
     faction_mode: str = "single"
 
 
@@ -56,6 +58,16 @@ class CatalogFaction(BaseModel):
     xws: str
     name: str
     icon: str = ""
+
+
+class CatalogObstacle(BaseModel):
+    id: str
+    xws: str
+    name: str
+    category: str = ""
+    type: str = ""
+    sources: list[str] = Field(default_factory=list)
+    standard: bool = True
 
 
 class CatalogShip(BaseModel):
@@ -100,6 +112,7 @@ class CatalogPilot(BaseModel):
     extended: bool = False
     standard_loadout: list[str] | None = None
     is_standard_loadout: bool = False
+    yasb_id: int | None = None
 
 
 class CatalogUpgradeSide(BaseModel):
@@ -131,6 +144,7 @@ class CatalogUpgrade(BaseModel):
     standard_loadout_only: bool = False
     image: str = ""
     artwork: str = ""
+    yasb_id: int | None = None
 
 
 class BuildCatalogResponse(BaseModel):
@@ -147,6 +161,8 @@ class BuildCatalogResponse(BaseModel):
     ships: dict[str, CatalogShip] = Field(default_factory=dict)
     pilots: dict[str, CatalogPilot] = Field(default_factory=dict)
     upgrades: dict[str, CatalogUpgrade] = Field(default_factory=dict)
+    obstacles: list[CatalogObstacle] = Field(default_factory=list)
+    default_obstacles: list[str] = Field(default_factory=list)
 
 
 class ValidationIssue(BaseModel):
@@ -296,3 +312,4 @@ class BuildConfigResponse(BaseModel):
     discovery_enabled: bool = False
     suggestion_provider: str = "none"
     proof_thresholds: ProofThresholds = Field(default_factory=ProofThresholds)
+    default_obstacles: list[str] = Field(default_factory=list)

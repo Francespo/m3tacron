@@ -21,6 +21,9 @@ def test_build_catalog_endpoint_and_format_validation():
     assert data["pilots"]["lukeskywalker"]["slots"]
     assert data["upgrades"]["deathtroopers"]["slot_options"] == [["Crew", "Crew"]]
     assert "supremeleadersnoke" not in data["upgrades"]
+    assert len(data["obstacles"]) == 30
+    assert len(data["default_obstacles"]) == 3
+    assert data["pilots"]["lukeskywalker"]["yasb_id"] == 4
 
     # Default format is Standard XWA.
     assert client.get("/api/build/catalog").status_code == 200
@@ -39,6 +42,7 @@ def test_build_config_default_discovery_off_and_env_flag(monkeypatch):
     assert data["features"]["discovery"] is False
     assert data["discovery_enabled"] is False
     assert data["proof_thresholds"] == {"min_lists": 10, "min_games": 20}
+    assert len(data["default_obstacles"]) == 3
     assert data["manifest_hash"]
 
     monkeypatch.setenv("BUILD_DISCOVERY_ENABLED", "true")
@@ -56,6 +60,7 @@ def test_build_validate_endpoint_legal_and_illegal_squads():
         "format": "standard_xwa",
         "faction": "rebelalliance",
         "name": "API Squad",
+        "obstacles": ["coreasteroid2", "coreasteroid4", "coreasteroid5"],
         "pilots": [
             {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": {}},
             {"id": "lukeskywalker", "upgrades": {}},
@@ -67,6 +72,7 @@ def test_build_validate_endpoint_legal_and_illegal_squads():
     data = response.json()
     assert data["format"] == "standard_xwa"
     assert data["squad"]["schema"] == "m3tacron.squad.v1"
+    assert data["squad"]["obstacles"] == ["coreasteroid2", "coreasteroid4", "coreasteroid5"]
     result = data["result"]
     assert result["legal"] is True
     assert result["points"] == 49
@@ -99,6 +105,7 @@ def test_build_validate_rejects_unsupported_format_and_bad_body():
         "/api/build/validate",
         json={
             "faction": "Rebel Alliance",
+            "obstacles": ["coreasteroid2", "coreasteroid4", "coreasteroid5"],
             "pilots": [
                 {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": []},
                 {"id": "lukeskywalker", "upgrades": {}},
@@ -108,12 +115,30 @@ def test_build_validate_rejects_unsupported_format_and_bad_body():
     )
     assert raw_body.status_code == 200
     assert raw_body.json()["squad"]["schema"] == "m3tacron.squad.v1"
+    assert raw_body.json()["squad"]["obstacles"] == ["coreasteroid2", "coreasteroid4", "coreasteroid5"]
     assert raw_body.json()["result"]["points"] == 49
+    assert raw_body.json()["result"]["legal"] is True
+
+    # Missing obstacles are reported as a Standard legality error.
+    no_obstacles = client.post(
+        "/api/build/validate",
+        json={
+            "faction": "rebelalliance",
+            "pilots": [
+                {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": []},
+                {"id": "lukeskywalker", "upgrades": {}},
+                {"id": "wedgeantilles", "upgrades": {}},
+            ],
+        },
+    )
+    assert no_obstacles.status_code == 200
+    assert "obstacles_count" in [e["code"] for e in no_obstacles.json()["result"]["errors"]]
 
 
 def test_build_validate_normalizes_aliases_on_input():
     squad = {
         "faction": "Rebel Alliance",
+        "obstacles": ["coreasteroid2", "coreasteroid4", "coreasteroid5"],
         "pilots": [
             {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": {"crew": ["garsaxon"]}},
             {"id": "lukeskywalker", "upgrades": {}},

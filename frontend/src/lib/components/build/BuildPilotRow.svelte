@@ -97,13 +97,13 @@
 				{/if}
 			</div>
 			<div class="min-w-0 flex-1">
-				<div class="flex items-center gap-2 min-w-0">
-					<h3 class="text-base sm:text-lg font-sans font-bold text-primary truncate" title={pilotCard.name}>
+				<div class="flex items-start gap-2 min-w-0">
+					<h3 class="text-base sm:text-lg font-sans font-bold text-primary break-words leading-tight min-w-0" title={pilotCard.name}>
 						{pilotCard.name}
 					</h3>
-					<FactionIcon faction={pilotCard.faction} size="sm" className="shrink-0" />
+					<FactionIcon faction={pilotCard.faction} size="sm" className="shrink-0 mt-0.5" />
 				</div>
-				<p class="text-[11px] sm:text-xs font-mono text-secondary truncate">
+				<p class="text-[11px] sm:text-xs font-mono text-secondary break-words leading-snug">
 					{pilotCard.ship_name || pilotCard.ship}
 					<span class="text-secondary/50"> · I{pilotCard.initiative ?? 0} · {FACTION_LABELS[pilotCard.faction] ?? pilotCard.faction}</span>
 				</p>

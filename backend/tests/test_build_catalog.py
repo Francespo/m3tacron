@@ -44,6 +44,18 @@ def test_catalog_meta_and_standard_only_contents():
     # A real Standard card is present with normalized integer cost.
     assert catalog["upgrades"]["deathtroopers"]["cost"] == 10
     assert isinstance(catalog["upgrades"]["deathtroopers"]["cost"], int)
+    # Standard obstacle catalog + default set.
+    assert len(catalog["obstacles"]) == 30
+    assert {o["category"] for o in catalog["obstacles"]} == {"asteroid", "debris", "gas"}
+    assert all(o["standard"] is True for o in catalog["obstacles"])
+    assert catalog["rules"]["obstacles_required"] == 3
+    assert len(catalog["default_obstacles"]) == 3
+    obstacle_ids = {o["id"] for o in catalog["obstacles"]}
+    assert set(catalog["default_obstacles"]) <= obstacle_ids
+    assert "gascloud4" in obstacle_ids
+    assert "pomasteroid1" in obstacle_ids
+    assert len(response.obstacles) == 30
+    assert response.default_obstacles == catalog["default_obstacles"]
 
 
 def test_catalog_pilot_slots_and_standard_loadout_metadata():
@@ -126,6 +138,7 @@ def test_real_legal_standard_squad_validates():
         "format": "standard_xwa",
         "faction": "rebelalliance",
         "name": "Test Squad",
+        "obstacles": catalog["default_obstacles"],
         "pilots": [
             {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": {}},
             {"id": "lukeskywalker", "upgrades": {}},

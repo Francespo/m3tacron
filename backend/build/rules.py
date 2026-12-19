@@ -383,6 +383,11 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
 
     pilots_catalog: dict[str, dict[str, Any]] = catalog.get("pilots") or {}
     upgrades_catalog: dict[str, dict[str, Any]] = catalog.get("upgrades") or {}
+    obstacles_catalog: dict[str, dict[str, Any]] = {
+        str(entry.get("id")): entry
+        for entry in (catalog.get("obstacles") or [])
+        if isinstance(entry, dict) and entry.get("id")
+    }
 
     raw_pilots = squad.get("pilots") or []
     if not isinstance(raw_pilots, list):
@@ -711,6 +716,60 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
         pilot_result["_pilot_card"] = pilot_card
 
     ship_count = len(raw_pilots)
+
+    # Standard obstacle selection: exactly three unique obstacles from the
+    # official non-Epic pool.
+    required_obstacles = _as_int(rules.get("obstacles_required"), 3)
+    raw_obstacles = squad.get("obstacles") or []
+    if not isinstance(raw_obstacles, list):
+        raw_obstacles = []
+    obstacle_ids: list[str] = []
+    for raw_obstacle in raw_obstacles:
+        if isinstance(raw_obstacle, dict):
+            raw_obstacle = raw_obstacle.get("id") or raw_obstacle.get("xws") or raw_obstacle.get("name") or ""
+        obstacle_ids.append(str(raw_obstacle).strip())
+    if len(obstacle_ids) != required_obstacles:
+        add_error(
+            "obstacles_count",
+            f"Select exactly {required_obstacles} unique obstacles for Standard play ({len(obstacle_ids)} selected).",
+            "obstacles",
+        )
+    seen_obstacles: set[str] = set()
+    for obstacle_index, obstacle_id in enumerate(obstacle_ids):
+        obstacle_path = f"obstacles[{obstacle_index}]"
+        if not obstacle_id:
+            add_error(
+                "unknown_obstacle",
+                "Obstacle selection contains an empty id.",
+                obstacle_path,
+            )
+            continue
+        obstacle_card = obstacles_catalog.get(obstacle_id)
+        if not obstacle_card:
+            add_error(
+                "unknown_obstacle",
+                f"Unknown obstacle: {obstacle_id}",
+                obstacle_path,
+                card_id=obstacle_id,
+            )
+            continue
+        if not obstacle_card.get("standard", True):
+            add_error(
+                "obstacle_not_standard",
+                f"{obstacle_card.get('name') or obstacle_id} is not legal in Standard.",
+                obstacle_path,
+                card_id=obstacle_id,
+            )
+        key = obstacle_id.casefold()
+        if key in seen_obstacles:
+            add_error(
+                "duplicate_obstacle",
+                f"A player may not select two of the same obstacle: {obstacle_card.get('name') or obstacle_id}.",
+                obstacle_path,
+                card_id=obstacle_id,
+            )
+        else:
+            seen_obstacles.add(key)
 
     # Squad-level faction presence (only when there is something to validate).
     if raw_pilots and not faction_valid:

@@ -36,6 +36,7 @@ def pilot(pid: str, **overrides: Any) -> dict[str, Any]:
         "extended": True,
         "standard_loadout": None,
         "is_standard_loadout": False,
+        "yasb_id": None,
     }
     data.update(overrides)
     return data
@@ -62,6 +63,7 @@ def upgrade(uid: str, **overrides: Any) -> dict[str, Any]:
         "standard_loadout_only": False,
         "image": "",
         "artwork": "",
+        "yasb_id": None,
     }
     data.update(overrides)
     if "type" not in overrides and data["slot_options"]:
@@ -248,6 +250,7 @@ def fake_catalog() -> dict[str, Any]:
             "min_points": 46,
             "min_ships": 3,
             "max_ships": 8,
+            "obstacles_required": 3,
             "faction_mode": "single",
         },
         "factions": [{"xws": "rebelalliance", "name": "Rebel Alliance", "icon": ""}],
@@ -258,4 +261,52 @@ def fake_catalog() -> dict[str, Any]:
         },
         "pilots": pilots,
         "upgrades": upgrades,
+        "obstacles": [
+            {
+                "id": "obs1",
+                "xws": "obs1",
+                "name": "Asteroid One",
+                "category": "asteroid",
+                "type": "Asteroid",
+                "sources": ["Test Pack"],
+                "standard": True,
+            },
+            {
+                "id": "obs2",
+                "xws": "obs2",
+                "name": "Debris Two",
+                "category": "debris",
+                "type": "Debris Cloud",
+                "sources": ["Test Pack"],
+                "standard": True,
+            },
+            {
+                "id": "obs3",
+                "xws": "obs3",
+                "name": "Gas Three",
+                "category": "gas",
+                "type": "Gas Cloud",
+                "sources": ["Test Pack"],
+                "standard": True,
+            },
+            {
+                "id": "obs4",
+                "xws": "obs4",
+                "name": "Asteroid Four",
+                "category": "asteroid",
+                "type": "Asteroid",
+                "sources": ["Test Pack"],
+                "standard": True,
+            },
+            {
+                "id": "obs_nonstd",
+                "xws": "obs_nonstd",
+                "name": "Epic Asteroid",
+                "category": "asteroid",
+                "type": "Asteroid",
+                "sources": ["Epic Pack"],
+                "standard": False,
+            },
+        ],
+        "default_obstacles": ["obs1", "obs2", "obs3"],
     }

@@ -24,6 +24,7 @@ export interface SquadDocument {
 	faction: string;
 	name: string;
 	pilots: SquadPilot[];
+	obstacles: string[];
 	vendor?: Record<string, unknown>;
 }
 
@@ -34,6 +35,7 @@ export interface BuildRules {
 	min_points: number;
 	min_ships: number;
 	max_ships: number;
+	obstacles_required: number;
 	faction_mode: string;
 }
 
@@ -50,6 +52,16 @@ export interface CatalogFaction {
 	xws: string;
 	name: string;
 	icon?: string;
+}
+
+export interface CatalogObstacle {
+	id: string;
+	xws: string;
+	name: string;
+	category?: string;
+	type?: string;
+	sources?: string[];
+	standard?: boolean;
 }
 
 export interface CatalogShip {
@@ -94,6 +106,7 @@ export interface CatalogPilot {
 	extended?: boolean;
 	standard_loadout?: string[] | null;
 	is_standard_loadout?: boolean;
+	yasb_id?: number | null;
 }
 
 export interface CatalogUpgradeSide {
@@ -125,6 +138,7 @@ export interface CatalogUpgrade {
 	standard_loadout_only?: boolean;
 	image?: string;
 	artwork?: string;
+	yasb_id?: number | null;
 }
 
 export interface BuildCatalog {
@@ -141,6 +155,8 @@ export interface BuildCatalog {
 	ships: Record<string, CatalogShip>;
 	pilots: Record<string, CatalogPilot>;
 	upgrades: Record<string, CatalogUpgrade>;
+	obstacles: CatalogObstacle[];
+	default_obstacles: string[];
 }
 
 export interface ValidationIssue {
@@ -222,6 +238,7 @@ export interface BuildConfig {
 	discovery_enabled: boolean;
 	suggestion_provider: string;
 	proof_thresholds: ProofThresholds;
+	default_obstacles: string[];
 }
 
 /* -------------------------------------------------------------------------- */

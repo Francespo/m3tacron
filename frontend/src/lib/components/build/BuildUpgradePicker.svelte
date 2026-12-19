@@ -195,7 +195,7 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') onClose(); }} />
 
-<div class="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Choose upgrade">
+<div class="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Choose upgrade">
 	<button type="button" class="absolute inset-0 cursor-default" aria-label="Close upgrade picker" onclick={onClose}></button>
 	<div class="relative z-10 w-full max-w-4xl max-h-[92vh] sm:max-h-[88vh] bg-terminal-panel border border-border-dark rounded-t-lg sm:rounded-lg flex flex-col overflow-hidden shadow-2xl">
 		<div class="shrink-0 p-3 sm:p-4 border-b border-border-dark space-y-3">

@@ -7,13 +7,14 @@ from backend.build.rules import validate_squad
 from backend.tests.build_fixtures import fake_catalog
 
 
-def _squad(pilots, faction="rebelalliance", name="Test"):
+def _squad(pilots, faction="rebelalliance", name="Test", obstacles=None):
     return {
         "schema": "m3tacron.squad.v1",
         "format": "standard_xwa",
         "faction": faction,
         "name": name,
         "pilots": pilots,
+        "obstacles": ["obs1", "obs2", "obs3"] if obstacles is None else obstacles,
     }
 
 
@@ -460,3 +461,33 @@ def test_unknown_cards_are_reported():
     codes = _codes(result)
     assert "unknown_pilot" in codes
     assert "unknown_upgrade" in codes
+
+
+def test_obstacle_selection_requires_exactly_three_unique_standard_obstacles():
+    catalog = fake_catalog()
+    ships = [_pilot("p1"), _pilot("p2"), _pilot("p3")]
+
+    legal = validate_squad(_squad(ships), catalog)
+    assert legal["legal"] is True
+
+    missing = validate_squad(_squad(ships, obstacles=[]), catalog)
+    assert "obstacles_count" in _codes(missing)
+    assert missing["legal"] is False
+
+    too_many = validate_squad(_squad(ships, obstacles=["obs1", "obs2", "obs3", "obs4"]), catalog)
+    assert "obstacles_count" in _codes(too_many)
+
+    duplicate = validate_squad(_squad(ships, obstacles=["obs1", "obs1", "obs2"]), catalog)
+    assert "duplicate_obstacle" in _codes(duplicate)
+    assert any(e["path"] == "obstacles[1]" for e in duplicate["errors"])
+    assert duplicate["legal"] is False
+
+    unknown = validate_squad(_squad(ships, obstacles=["obs1", "obs2", "nope"]), catalog)
+    assert "unknown_obstacle" in _codes(unknown)
+
+    non_standard = validate_squad(
+        _squad(ships, obstacles=["obs1", "obs2", "obs_nonstd"]),
+        catalog,
+    )
+    assert "obstacle_not_standard" in _codes(non_standard)
+    assert non_standard["legal"] is False

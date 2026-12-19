@@ -2,6 +2,7 @@
 	import { browser } from '$app/environment';
 	import type { BuildCatalog, SquadDocument, ValidationResult } from '$lib/build/types';
 	import { buildSharePath, formatSquadText, parseSquadInput, toXws } from '$lib/build/codec';
+	import { buildYasbUrl, INFINITE_ARENAS_PRINTER_URL } from '$lib/build/yasb';
 
 	let {
 		catalog,
@@ -21,11 +22,20 @@
 	let importText = $state('');
 	let importError = $state('');
 	let status = $state('');
+	let printerNotice = $state('');
+	let printerError = $state('');
 	let statusTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const shareLink = $derived(`${browser ? window.location.origin : ''}${buildSharePath(squad, catalog)}`);
 	const xwsJson = $derived(JSON.stringify(toXws(squad, catalog), null, 2));
 	const textList = $derived(formatSquadText(squad, catalog, validation));
+	const yasb = $derived.by(() => {
+		try {
+			return { url: buildYasbUrl(squad, catalog), error: '' };
+		} catch (error) {
+			return { url: '', error: error instanceof Error ? error.message : String(error) };
+		}
+	});
 
 	function setStatus(message: string) {
 		status = message;
@@ -36,12 +46,11 @@
 		}, 2400);
 	}
 
-	async function copyText(text: string, label: string) {
+	async function writeClipboard(text: string): Promise<boolean> {
 		try {
 			if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
 				await navigator.clipboard.writeText(text);
-				setStatus(`Copied ${label}`);
-				return;
+				return true;
 			}
 		} catch {
 			// fall through to legacy copy
@@ -53,12 +62,35 @@
 			el.style.opacity = '0';
 			document.body.appendChild(el);
 			el.select();
-			document.execCommand('copy');
+			const ok = document.execCommand('copy');
 			el.remove();
-			setStatus(`Copied ${label}`);
+			return ok;
 		} catch {
+			return false;
+		}
+	}
+
+	async function copyText(text: string, label: string) {
+		const ok = await writeClipboard(text);
+		if (ok) {
+			setStatus(`Copied ${label}`);
+		} else {
 			importError = `Could not copy ${label}. Select the text and copy manually.`;
 			tab = 'share';
+		}
+	}
+
+	async function openInfiniteArenas() {
+		printerError = '';
+		const copied = await writeClipboard(xwsJson);
+		if (copied) {
+			printerNotice =
+				'XWS copied (including obstacles). On Infinite Arenas, click Import Squad (or Paste Squad), then enable Include Summary Card → Include Obstacles.';
+			setStatus('Copied XWS for Infinite Arenas');
+		} else {
+			printerNotice = '';
+			printerError =
+				'Could not copy XWS automatically. Copy XWS above, then click Import Squad on Infinite Arenas.';
 		}
 	}
 
@@ -117,7 +149,7 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') onClose(); }} />
 
-<div class="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Export and import squad">
+<div class="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Export and import squad">
 	<button type="button" class="absolute inset-0 cursor-default" aria-label="Close export dialog" onclick={onClose}></button>
 	<div class="relative z-10 w-full max-w-2xl max-h-[92vh] sm:max-h-[88vh] bg-terminal-panel border border-border-dark rounded-t-lg sm:rounded-lg flex flex-col overflow-hidden shadow-2xl">
 		<div class="shrink-0 px-3 sm:px-4 py-3 border-b border-border-dark flex items-center justify-between gap-3">
@@ -152,6 +184,56 @@
 
 		<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 sm:p-4 space-y-5">
 			{#if tab === 'share'}
+				<section class="space-y-2">
+					<h3 class="text-xs font-mono uppercase tracking-widest text-secondary">Open elsewhere</h3>
+					<div class="flex flex-col sm:flex-row gap-2">
+						{#if yasb.url}
+							<a
+								href={yasb.url}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="flex-1 min-w-0 inline-flex items-center justify-center text-center px-3 py-2 rounded-md border border-primary/50 bg-white/5 text-xs font-mono font-bold text-primary hover:bg-white/10 transition-colors leading-snug"
+							>
+								Open on YASB
+							</a>
+						{:else}
+							<button
+								type="button"
+								disabled
+								title={yasb.error}
+								class="flex-1 min-w-0 inline-flex items-center justify-center text-center px-3 py-2 rounded-md border border-border-dark text-xs font-mono font-bold text-secondary/40 cursor-not-allowed leading-snug"
+							>
+								Open on YASB
+							</button>
+						{/if}
+						<a
+							href={INFINITE_ARENAS_PRINTER_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							onclick={openInfiniteArenas}
+							class="flex-1 min-w-0 inline-flex items-center justify-center text-center px-3 py-2 rounded-md border border-primary/50 bg-white/5 text-xs font-mono font-bold text-primary hover:bg-white/10 transition-colors leading-snug"
+						>
+							Open ready-to-print on Infinite Arenas
+						</a>
+					</div>
+					{#if !yasb.url && yasb.error}
+						<p class="text-[10px] font-mono text-secondary/60 leading-relaxed">{yasb.error}</p>
+					{/if}
+					<p class="text-[10px] font-mono text-secondary/60 leading-relaxed">
+						YASB opens the full XWA squad including obstacles. Infinite Arenas has no URL import parameter, so its button copies the XWS (with obstacles) and opens Squad Printer; click Import Squad there and enable Include Summary Card → Include Obstacles.
+					</p>
+					{#if printerNotice}
+						<p class="text-[11px] font-mono text-emerald-300 rounded-md border border-emerald-500/30 bg-emerald-950/15 px-2.5 py-2 leading-relaxed" role="status">
+							{printerNotice}
+						</p>
+					{/if}
+					{#if printerError}
+						<p class="text-[11px] font-mono text-red-300 rounded-md border border-red-500/30 bg-red-950/20 px-2.5 py-2 leading-relaxed" role="alert">
+							{printerError}
+						</p>
+					{/if}
+				</section>
+
 				<section class="space-y-2">
 					<div class="flex items-center justify-between gap-2">
 						<h3 class="text-xs font-mono uppercase tracking-widest text-secondary">m3tacron link</h3>
@@ -217,7 +299,7 @@
 					<div>
 						<h3 class="text-xs font-mono uppercase tracking-widest text-secondary">Import squad</h3>
 						<p class="mt-1 text-[11px] font-mono text-secondary/70">
-							Paste XWS JSON or a m3tacron <code>/build?d=...</code> link. Older XWS variants (list or dict upgrades, pack suffixes, Gar Saxon alias) are accepted.
+							Paste XWS JSON or a m3tacron <code>/build?d=...</code> link. Older XWS variants (list or dict upgrades, pack suffixes, Gar Saxon alias) are accepted; <code>obstacles</code> are imported and revalidated.
 						</p>
 					</div>
 					<textarea

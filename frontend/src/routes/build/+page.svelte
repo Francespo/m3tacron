@@ -8,6 +8,7 @@
 	import BuildPilotRow from '$lib/components/build/BuildPilotRow.svelte';
 	import BuildUpgradePicker from '$lib/components/build/BuildUpgradePicker.svelte';
 	import BuildExportModal from '$lib/components/build/BuildExportModal.svelte';
+	import BuildObstacles from '$lib/components/build/BuildObstacles.svelte';
 	import { collection } from '$lib/build/collection.svelte';
 	import { validateSquad } from '$lib/build/rules';
 	import { BUILD_FORMAT_STANDARD_XWA, SQUAD_SCHEMA } from '$lib/build/types';
@@ -24,24 +25,31 @@
 	const catalog = $derived((data.catalog ?? null) as BuildCatalog | null);
 	const config = $derived((data.config ?? null) as BuildConfig | null);
 
-	function emptySquad(): SquadDocument {
+	function defaultObstacles(): string[] {
+		return [...(data.catalog?.default_obstacles ?? [])];
+	}
+
+	function emptySquad(obstacles: string[] = defaultObstacles()): SquadDocument {
 		return {
 			schema: SQUAD_SCHEMA,
 			format: BUILD_FORMAT_STANDARD_XWA,
 			faction: '',
 			name: '',
 			pilots: [],
+			obstacles: [...obstacles],
 			vendor: { m3tacron: { version: 1 } },
 		};
 	}
 
 	function cloneInitial(doc: SquadDocument | null): SquadDocument {
 		if (!doc) return emptySquad();
+		const obstacles = Array.isArray(doc.obstacles) ? [...doc.obstacles] : [];
 		return {
-			...emptySquad(),
+			...emptySquad(obstacles),
 			...doc,
 			schema: SQUAD_SCHEMA,
 			format: BUILD_FORMAT_STANDARD_XWA,
+			obstacles,
 			pilots: (doc.pilots ?? []).map((pilot) => ({
 				id: pilot.id,
 				ship: pilot.ship ?? '',
@@ -77,7 +85,11 @@
 		(validation?.pilots ?? []).reduce((sum, pilot) => sum + pilot.loadout_cap, 0),
 	);
 	const globalErrors = $derived(
-		(validation?.errors ?? []).filter((error) => error.pilot_index === null || error.pilot_index === undefined),
+		(validation?.errors ?? []).filter(
+			(error) =>
+				(error.pilot_index === null || error.pilot_index === undefined) &&
+				!error.path?.startsWith('obstacles'),
+		),
 	);
 	const draftOnlyErrors = $derived.by(() => {
 		if (!validation) return false;
@@ -192,6 +204,20 @@
 		pickerRequest = null;
 	}
 
+	function toggleObstacle(obstacleId: string) {
+		const current = squad.obstacles ?? [];
+		const required = catalog?.rules?.obstacles_required ?? 3;
+		if (current.includes(obstacleId)) {
+			squad = { ...squad, obstacles: current.filter((id) => id !== obstacleId) };
+		} else if (current.length < required) {
+			squad = { ...squad, obstacles: [...current, obstacleId] };
+		}
+	}
+
+	function resetObstacles() {
+		squad = { ...squad, obstacles: defaultObstacles() };
+	}
+
 	function handleImport(doc: SquadDocument) {
 		squad = cloneInitial(doc);
 		pickerRequest = null;
@@ -228,16 +254,16 @@
 		<!-- Header / summary -->
 		<header class="border-b border-border-dark bg-terminal-panel/60">
 			<div class="max-w-[1500px] mx-auto px-3 sm:px-5 py-3 sm:py-4 space-y-3">
-				<div class="flex flex-wrap items-start justify-between gap-3">
-					<div class="min-w-0 flex-1">
+				<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+					<div class="min-w-0 w-full sm:w-auto sm:flex-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<h1 class="text-xl sm:text-2xl font-mono font-bold uppercase tracking-tighter leading-none text-primary">
 								Build
 							</h1>
-							<span class="px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300 text-[10px] font-mono font-bold uppercase tracking-wider">
+							<span class="px-2 py-0.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-300 text-[10px] font-mono font-bold uppercase tracking-wider whitespace-nowrap">
 								{config?.format_info?.label ?? 'XWA Standard (50P)'}
 							</span>
-							<span class="text-[10px] font-mono text-secondary/60">
+							<span class="text-[10px] font-mono text-secondary/60 whitespace-nowrap">
 								Points {catalog.points_date}{catalog.version ? ` · ${catalog.version}` : ''}
 							</span>
 						</div>
@@ -269,7 +295,7 @@
 						</div>
 					</div>
 
-					<div class="flex flex-wrap items-center gap-2 sm:gap-3">
+					<div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start sm:gap-3">
 						<div class="flex items-center gap-3 rounded-lg border border-border-dark bg-black/50 px-3 py-2">
 							<div class="text-right">
 								<p class="text-[9px] font-mono uppercase tracking-widest text-secondary/70 leading-none">Squad points</p>
@@ -350,6 +376,14 @@
 						{/if}
 					</div>
 				</div>
+
+				<BuildObstacles
+					{catalog}
+					{squad}
+					validation={validation}
+					onToggleObstacle={toggleObstacle}
+					onResetObstacles={resetObstacles}
+				/>
 
 				{#if globalErrors.length > 0}
 					<div class="rounded-lg border border-red-500/25 bg-red-950/15 px-3 py-2.5" role="alert">
