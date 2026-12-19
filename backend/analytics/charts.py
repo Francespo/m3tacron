@@ -8,6 +8,7 @@ from ..database import engine
 from ..models import PlayerStanding, Tournament
 from ..data_structures.formats import Format
 from ..utils.list_keys import coerce_list_json
+from ..utils.xwing_data.upgrades import upgrade_xws_variants
 from .filters import filter_query, apply_tournament_filters
 
 def get_card_usage_history(
@@ -106,7 +107,7 @@ def get_card_usage_history(
             if not is_upgrade:
                 main_present = main_card_xws in list_pilots
             else:
-                main_present = main_card_xws in list_upgrades
+                main_present = bool(upgrade_xws_variants(main_card_xws) & list_upgrades)
             
             if main_present:
                 # Calculate total games played for this player standing
@@ -128,7 +129,11 @@ def get_card_usage_history(
                 # Check Comparisons
                 for comp_xws in comparison_xws_list:
                     # Comparison could be pilot or upgrade. Check both.
-                    if comp_xws in list_pilots or comp_xws in list_upgrades:
+                    if is_upgrade:
+                        comp_present = bool(upgrade_xws_variants(comp_xws) & list_upgrades)
+                    else:
+                        comp_present = comp_xws in list_pilots or comp_xws in list_upgrades
+                    if comp_present:
                         history[date_key][comp_xws] += games_count
                         
         # Format for Recharts

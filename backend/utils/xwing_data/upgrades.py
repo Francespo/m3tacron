@@ -78,6 +78,47 @@ PACK_SUFFIXES = [
     "-lsl",
 ]
 
+# Builders emit the bare XWS id `garsaxon` for the Gar Saxon crew upgrade, but
+# XWA renamed the crew card to `garsaxon-crew` because the bare id now belongs
+# to Gar Saxon the pilot. Keep an explicit per-source alias map rather than
+# applying generic `-crew` canonicalization (ambiguous cases like `r2d2`).
+_GARSAXON_UPGRADE_ALIASES: dict[DataSource, dict[str, str]] = {
+    DataSource.XWA: {
+        "garsaxon": "garsaxon-crew",
+        "garsaxon-crew": "garsaxon-crew",
+    },
+    DataSource.LEGACY: {
+        "garsaxon": "garsaxon",
+        "garsaxon-crew": "garsaxon",
+    },
+}
+_GARSAXON_UPGRADE_XWS = frozenset({"garsaxon", "garsaxon-crew"})
+
+
+def canonical_upgrade_xws(xws: str, source: DataSource = DataSource.XWA) -> str:
+    """Return the per-source canonical XWS id for known upgrade aliases."""
+    if not isinstance(xws, str):
+        return xws
+    mapping = _GARSAXON_UPGRADE_ALIASES.get(source)
+    if mapping is None:
+        try:
+            mapping = _GARSAXON_UPGRADE_ALIASES.get(DataSource(source))
+        except ValueError:
+            mapping = None
+    if not mapping:
+        return xws
+    return mapping.get(xws, xws)
+
+
+def upgrade_xws_variants(xws: str) -> set[str]:
+    """Return all known spellings for an upgrade XWS id."""
+    if not isinstance(xws, str):
+        return set()
+    if xws in _GARSAXON_UPGRADE_XWS:
+        return set(_GARSAXON_UPGRADE_XWS)
+    return {xws}
+
+
 def get_upgrade_info(xws_upgrade: str, source: DataSource = DataSource.XWA) -> dict | None:
     """Get full upgrade info from XWS ID."""
     upgrades = load_all_upgrades(source)
@@ -95,6 +136,14 @@ def get_upgrade_info(xws_upgrade: str, source: DataSource = DataSource.XWA) -> d
         base_u = upgrades[clean_id]
         return {**base_u, "xws": xws_upgrade}
 
+    # Alias fallback: bare `garsaxon` (builders) <-> `garsaxon-crew` (XWA).
+    for candidate in (
+        canonical_upgrade_xws(clean_id, source),
+        canonical_upgrade_xws(xws_upgrade, source),
+    ):
+        if candidate in upgrades:
+            return {**upgrades[candidate], "xws": candidate}
+
     return None
 
 def get_upgrade_name(xws_upgrade: str) -> str:
@@ -102,9 +151,9 @@ def get_upgrade_name(xws_upgrade: str) -> str:
     upgrade = get_upgrade_info(xws_upgrade)
     return upgrade["name"] if upgrade else xws_upgrade
 
-def get_upgrade_slot(xws_upgrade: str) -> str:
+def get_upgrade_slot(xws_upgrade: str, source: DataSource = DataSource.XWA) -> str:
     """Get the primary slot name for an upgrade XWS ID."""
-    upgrade = get_upgrade_info(xws_upgrade)
+    upgrade = get_upgrade_info(xws_upgrade, source=source)
     if not upgrade:
         return "unknown"
     

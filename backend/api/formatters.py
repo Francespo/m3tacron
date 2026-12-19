@@ -1,7 +1,11 @@
 from .schemas import ListData, PilotData, UpgradeData
 from ..utils.xwing_data.pilots import get_pilot_info
 from ..utils.xwing_data.ships import get_ship_icon_name
-from ..utils.xwing_data.upgrades import get_upgrade_info, get_upgrade_slot
+from ..utils.xwing_data.upgrades import (
+    canonical_upgrade_xws,
+    get_upgrade_info,
+    get_upgrade_slot,
+)
 from ..data_structures.factions import Faction, get_faction_char
 
 from ..data_structures.data_source import DataSource
@@ -116,7 +120,7 @@ def enrich_list_data(stats: dict, source: DataSource = DataSource.XWA) -> ListDa
                         calculated_points += upg_cost
 
                     rich_upgrades.append(UpgradeData(
-                        xws=item_id,
+                        xws=canonical_upgrade_xws(item_id, source),
                         slot_xws=norm_slot,
                         cost=upg_cost,
                     ))
@@ -126,7 +130,7 @@ def enrich_list_data(stats: dict, source: DataSource = DataSource.XWA) -> ListDa
                 if not item_id:
                     continue
                 upg_info = get_upgrade_info(item_id, source=source) or {}
-                slot = get_upgrade_slot(item_id)
+                slot = get_upgrade_slot(item_id, source)
                 norm_slot = slot.lower()
                 if norm_slot == "configuration": norm_slot = "config"
                 
@@ -142,7 +146,7 @@ def enrich_list_data(stats: dict, source: DataSource = DataSource.XWA) -> ListDa
                     calculated_points += upg_cost
 
                 rich_upgrades.append(UpgradeData(
-                    xws=item_id,
+                    xws=canonical_upgrade_xws(item_id, source),
                     slot_xws=norm_slot,
                     cost=upg_cost,
                 ))
