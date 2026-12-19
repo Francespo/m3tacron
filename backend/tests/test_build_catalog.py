@@ -131,6 +131,57 @@ def test_true_standard_flags_in_backend_loaders_and_generated_manifests():
     assert manifest["upgrades"]["c110p"]["standardLoadoutOnly"] is False
 
 
+def test_catalog_and_manifest_expose_restrictions_with_readable_requirements():
+    catalog = get_catalog()
+    ablative = catalog["upgrades"]["ablativeplating"]
+    assert ablative["restrictions"] == [{"sizes": ["Medium", "Large"]}]
+    assert ablative["requirements"] == ["Medium/Large ship"]
+
+    sync = catalog["upgrades"]["synchronizedconsole"]
+    assert sync["restrictions"] == [
+        {"factions": ["galacticrepublic"]},
+        {"action": {"type": "Lock", "difficulty": "White"}},
+    ]
+    assert any("Galactic Republic" in label for label in sync["requirements"])
+    assert any("Requires Target Lock action" in label for label in sync["requirements"])
+
+    # Cards with no restrictions expose an empty readable requirements list.
+    assert catalog["upgrades"]["shieldupgrade"]["restrictions"] == []
+    assert catalog["upgrades"]["shieldupgrade"]["requirements"] == []
+
+    manifest = json.loads((ROOT / "frontend/static/data-xwa/xwing-data.json").read_text())
+    assert manifest["upgrades"]["ablativeplating"]["restrictions"] == [
+        {"sizes": ["Medium", "Large"]}
+    ]
+    assert manifest["upgrades"]["initforthemoneyrebellion"]["restrictions"] == [
+        {"factions": ["scumandvillainy"]},
+        {"standardized": True},
+        {"non-limited": False},
+    ]
+
+
+def test_real_restriction_failure_returns_readable_requirements():
+    catalog = get_catalog()
+    squad = {
+        "schema": "m3tacron.squad.v1",
+        "format": "standard_xwa",
+        "faction": "rebelalliance",
+        "name": "Restricted Test",
+        "obstacles": catalog["default_obstacles"],
+        "pilots": [
+            {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": {}},
+            {"id": "lukeskywalker", "upgrades": {}},
+            {"id": "wedgeantilles", "upgrades": {"modification": ["ablativeplating"]}},
+        ],
+    }
+    result = validate_squad(squad, catalog)
+    assert result["legal"] is False
+    issue = next(e for e in result["errors"] if e["code"] == "upgrade_restriction")
+    assert issue["requirements"] == ["Medium/Large ship"]
+    assert "Medium/Large ship" in issue["message"]
+    assert issue["card_id"] == "ablativeplating"
+
+
 def test_real_legal_standard_squad_validates():
     catalog = get_catalog()
     squad = {

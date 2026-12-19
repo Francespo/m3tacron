@@ -68,6 +68,7 @@ def _issue(
     path: str = "",
     pilot_index: int | None = None,
     card_id: str | None = None,
+    requirements: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
         "code": code,
@@ -75,6 +76,7 @@ def _issue(
         "path": path,
         "pilot_index": pilot_index,
         "card_id": card_id,
+        "requirements": list(requirements or []),
     }
 
 
@@ -142,6 +144,14 @@ def _parse_threshold(expr: Any) -> tuple[str, int] | None:
     number = int(match.group(1))
     op = ">=" if match.group(2) in ("MORE", "HIGHER") else "<="
     return op, number
+
+
+_ACTION_DISPLAY_NAMES = {
+    "lock": "Target Lock",
+    "barrel roll": "Barrel Roll",
+    "rotate arc": "Rotate Arc",
+    "slam": "SLAM",
+}
 
 
 def _check_action_restriction(required: dict[str, Any], pilot: dict[str, Any]) -> bool:
@@ -252,6 +262,10 @@ def _restriction_object_matches(restriction: dict[str, Any], ctx: _PilotContext)
         if not matched:
             return False
 
+    if "non-limited" in restriction and restriction.get("non-limited") is True:
+        if _as_int(pilot.get("limited"), 0) > 0:
+            return False
+
     # "standardized" and "solitary" are cross-squad rules handled separately.
     # Unknown/future restriction keys are treated as satisfied rather than
     # marking a legal build invalid; the catalog still exposes them verbatim.
@@ -265,21 +279,193 @@ def _upgrade_restrictions_match(card: dict[str, Any], ctx: _PilotContext) -> boo
     return True
 
 
-def _describe_restriction(card: dict[str, Any]) -> str:
-    parts: list[str] = []
+def _title_text(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return text.replace("_", " ").replace("-", " ").strip()
+
+
+def _faction_display(value: Any, faction_names: dict[str, str] | None = None) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if faction_names:
+        known = faction_names.get(raw) or faction_names.get(raw.lower())
+        if known:
+            return str(known)
+    parsed = Faction.from_xws(raw)
+    if parsed != Faction.UNKNOWN:
+        return parsed.label
+    return _title_text(raw)
+
+
+def _ship_display(value: Any, ship_names: dict[str, str] | None = None) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if ship_names:
+        known = ship_names.get(raw) or ship_names.get(raw.lower())
+        if known:
+            return str(known)
+    return _title_text(raw)
+
+
+def _action_display(required: Any) -> str:
+    if not isinstance(required, dict):
+        return ""
+    req_type = str(required.get("type") or "").strip()
+    if not req_type:
+        return ""
+    display = _ACTION_DISPLAY_NAMES.get(req_type.casefold(), req_type)
+    difficulty = str(required.get("difficulty") or "").strip()
+    if difficulty:
+        return f"Requires {display} action ({difficulty})"
+    return f"Requires {display} action"
+
+
+def _threshold_display(expr: Any) -> str:
+    text = str(expr or "").strip()
+    match = re.match(r"^\s*(\d+)\s+OR\s+(MORE|HIGHER|LESS|LOWER)\s*$", text.upper())
+    if match:
+        return f"{match.group(1)} or {match.group(2).lower()}"
+    return text
+
+
+def _restriction_readable_labels(
+    restriction: dict[str, Any],
+    *,
+    ship_names: dict[str, str] | None = None,
+    faction_names: dict[str, str] | None = None,
+) -> list[str]:
+    labels: list[str] = []
+    for key, value in restriction.items():
+        if key == "factions":
+            names = [
+                _faction_display(v, faction_names)
+                for v in (value or [])
+                if str(v or "").strip()
+            ]
+            names = [n for n in names if n]
+            if names:
+                labels.append(f"{' or '.join(names)} faction")
+        elif key == "ships":
+            names = [
+                _ship_display(v, ship_names)
+                for v in (value or [])
+                if str(v or "").strip()
+            ]
+            names = [n for n in names if n]
+            if names:
+                labels.append(f"{' or '.join(names)} only")
+        elif key == "sizes":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"{'/'.join(values)} ship")
+        elif key == "keywords":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"{' or '.join(values)} keyword")
+        elif key == "names":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"{' or '.join(values)} pilot")
+        elif key == "shipAbility":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"Requires {' or '.join(values)} ship ability")
+        elif key == "force_side":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"Requires {' or '.join(v.title() for v in values)} side Force")
+        elif key == "action":
+            label = _action_display(value)
+            if label:
+                labels.append(label)
+        elif key == "arcs":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"Requires {' or '.join(values)}")
+        elif key in ("shields", "initiative", "energy"):
+            values = [_threshold_display(v) for v in (value or []) if str(v or "").strip()]
+            values = [v for v in values if v]
+            if values:
+                prefix = key.capitalize()
+                labels.append(f"{prefix} {' or '.join(values)}")
+        elif key == "equipped":
+            values = [str(v).strip() for v in (value or []) if str(v or "").strip()]
+            if values:
+                labels.append(f"Requires {' or '.join(values)} equipped")
+        elif key == "solitary":
+            if value is True:
+                labels.append("Solitary")
+        elif key == "standardized":
+            if value is True:
+                labels.append("Standardized")
+        elif key == "non-limited":
+            if value is True:
+                labels.append("Non-limited ship")
+        else:
+            if isinstance(value, list):
+                labels.append(f"{key}: {' or '.join(str(v) for v in value)}")
+            elif isinstance(value, dict):
+                details = ", ".join(f"{k}={v}" for k, v in value.items())
+                labels.append(f"{key}: {details}" if details else key)
+            elif value not in (None, False):
+                labels.append(f"{key}: {value}")
+    return labels
+
+
+def upgrade_requirement_labels(
+    card: dict[str, Any],
+    *,
+    ship_names: dict[str, str] | None = None,
+    faction_names: dict[str, str] | None = None,
+) -> list[str]:
+    """Return human-readable requirement labels for an upgrade card."""
+    labels: list[str] = []
+    seen: set[str] = set()
     for restriction in card.get("restrictions") or []:
         if not isinstance(restriction, dict):
             continue
-        for key, value in restriction.items():
-            if key in ("standardized", "solitary"):
-                continue
-            if isinstance(value, dict):
-                parts.append(f"{key}={value.get('type', '')}")
-            elif isinstance(value, list):
-                parts.append(f"{key}={'/'.join(str(v) for v in value)}")
-            else:
-                parts.append(f"{key}={value}")
-    return ", ".join(parts)
+        for label in _restriction_readable_labels(
+            restriction,
+            ship_names=ship_names,
+            faction_names=faction_names,
+        ):
+            if label and label not in seen:
+                seen.add(label)
+                labels.append(label)
+    return labels
+
+
+def upgrade_requirement_failures(
+    card: dict[str, Any],
+    ctx: _PilotContext,
+    *,
+    ship_names: dict[str, str] | None = None,
+    faction_names: dict[str, str] | None = None,
+) -> list[str]:
+    """Return readable requirement labels for the restrictions this card fails."""
+    failures: list[str] = []
+    seen: set[str] = set()
+    for restriction in card.get("restrictions") or []:
+        if not isinstance(restriction, dict):
+            continue
+        if _restriction_object_matches(restriction, ctx):
+            continue
+        labels = _restriction_readable_labels(
+            restriction,
+            ship_names=ship_names,
+            faction_names=faction_names,
+        )
+        if not labels:
+            labels = [str(restriction)]
+        for label in labels:
+            if label and label not in seen:
+                seen.add(label)
+                failures.append(label)
+    return failures
 
 
 def _has_standardized_restriction(card: dict[str, Any]) -> bool:
@@ -410,11 +596,23 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
         path: str = "",
         pilot_index: int | None = None,
         card_id: str | None = None,
+        requirements: list[str] | None = None,
     ) -> None:
-        issue = _issue(code, message, path, pilot_index, card_id)
+        issue = _issue(code, message, path, pilot_index, card_id, requirements)
         errors.append(issue)
         if pilot_index is not None and 0 <= pilot_index < len(pilot_results):
             pilot_results[pilot_index]["errors"].append(issue)
+
+    faction_names = {
+        str(entry.get("xws")): str(entry.get("name") or entry.get("xws") or "")
+        for entry in (catalog.get("factions") or [])
+        if isinstance(entry, dict) and entry.get("xws")
+    }
+    ship_names = {
+        str(key): str(value.get("name") or key)
+        for key, value in (catalog.get("ships") or {}).items()
+        if isinstance(value, dict)
+    }
 
     total_points = 0
 
@@ -681,7 +879,13 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
                 other_cards = fixed_cards + selected_cards[:sel_index] + selected_cards[sel_index + 1:]
                 ctx = _PilotContext(pilot=pilot_card, other_cards=other_cards)
                 if not _upgrade_restrictions_match(card, ctx):
-                    detail = _describe_restriction(card)
+                    failures = upgrade_requirement_failures(
+                        card,
+                        ctx,
+                        ship_names=ship_names,
+                        faction_names=faction_names,
+                    )
+                    detail = ", ".join(failures)
                     suffix = f" ({detail})" if detail else ""
                     add_error(
                         "upgrade_restriction",
@@ -689,6 +893,7 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
                         f"{base_path}.upgrades[{sel_index}]",
                         index,
                         uid,
+                        failures,
                     )
 
         pilot_result["loadout_spent"] = loadout_spent

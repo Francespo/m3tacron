@@ -16,14 +16,10 @@ export function upgradeImage(card: CatalogUpgrade | null | undefined): string {
 	return card.image || card.sides?.find((side) => side.image)?.image || '';
 }
 
+/** Infinite Arenas artwork crop only (never the full card image). */
 export function upgradeArtwork(card: CatalogUpgrade | null | undefined): string {
 	if (!card) return '';
-	return (
-		card.sides?.find((side) => side.artwork)?.artwork ||
-		card.artwork ||
-		card.sides?.find((side) => side.image)?.image ||
-		upgradeImage(card)
-	);
+	return card.sides?.find((side) => side.artwork)?.artwork || card.artwork || '';
 }
 
 export function upgradeEffectText(card: CatalogUpgrade | null | undefined): string {

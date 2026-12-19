@@ -138,6 +138,7 @@ class CatalogUpgrade(BaseModel):
     slot_options: list[list[str]] = Field(default_factory=list)
     slot_grants: list[dict[str, Any]] = Field(default_factory=list)
     restrictions: list[dict[str, Any]] = Field(default_factory=list)
+    requirements: list[str] = Field(default_factory=list)
     sides: list[CatalogUpgradeSide] = Field(default_factory=list)
     standard: bool = True
     extended: bool = False
@@ -171,6 +172,7 @@ class ValidationIssue(BaseModel):
     path: str = ""
     pilot_index: int | None = None
     card_id: str | None = None
+    requirements: list[str] = Field(default_factory=list)
 
 
 class ValidatedUpgrade(BaseModel):

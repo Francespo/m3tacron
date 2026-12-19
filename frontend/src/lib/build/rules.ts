@@ -82,8 +82,16 @@ function makeIssue(
 	path = '',
 	pilot_index: number | null = null,
 	card_id: string | null = null,
+	requirements: string[] | null = null,
 ): ValidationIssue {
-	return { code, message, path, pilot_index, card_id };
+	return {
+		code,
+		message,
+		path,
+		pilot_index,
+		card_id,
+		requirements: requirements ? [...requirements] : [],
+	};
 }
 
 export function upgradeSlotOptions(card: CatalogUpgrade | null | undefined): string[][] {
@@ -251,6 +259,9 @@ function restrictionMatches(restriction: Record<string, unknown>, ctx: PilotCont
 		});
 		if (!matched) return false;
 	}
+	if ('non-limited' in restriction && restriction['non-limited'] === true) {
+		if (asInt(pilot.limited, 0) > 0) return false;
+	}
 	return true;
 }
 
@@ -273,19 +284,189 @@ export function upgradeMatchesPilot(
 	return upgradeRestrictionsMatch(card, { pilot, otherCards });
 }
 
-function describeRestriction(card: CatalogUpgrade): string {
-	const parts: string[] = [];
-	for (const restriction of card.restrictions ?? []) {
-		for (const [key, value] of Object.entries(restriction ?? {})) {
-			if (key === 'standardized' || key === 'solitary') continue;
-			if (Array.isArray(value)) parts.push(`${key}=${value.join('/')}`);
-			else if (value && typeof value === 'object') {
-				const rec = value as Record<string, unknown>;
-				parts.push(`${key}=${rec.type ?? ''}`);
-			} else parts.push(`${key}=${value}`);
+const ACTION_DISPLAY_NAMES: Record<string, string> = {
+	lock: 'Target Lock',
+	'barrel roll': 'Barrel Roll',
+	'rotate arc': 'Rotate Arc',
+	slam: 'SLAM',
+};
+
+function titleText(value: unknown): string {
+	const text = String(value ?? '').trim();
+	if (!text) return '';
+	return text.replace(/_/g, ' ').replace(/-/g, ' ').trim();
+}
+
+function factionDisplay(value: unknown, catalog?: BuildCatalog | null): string {
+	const raw = String(value ?? '').trim();
+	if (!raw) return '';
+	const fromCatalog = (catalog?.factions ?? []).find((f) => f.xws === raw || f.xws === raw.toLowerCase());
+	if (fromCatalog?.name) return fromCatalog.name;
+	if (KNOWN_FACTIONS.has(normalizeFaction(raw))) {
+		const labels: Record<string, string> = {
+			rebelalliance: 'Rebel Alliance',
+			galacticempire: 'Galactic Empire',
+			scumandvillainy: 'Scum and Villainy',
+			resistance: 'Resistance',
+			firstorder: 'First Order',
+			galacticrepublic: 'Galactic Republic',
+			separatistalliance: 'Separatist Alliance',
+		};
+		const label = labels[normalizeFaction(raw)];
+		if (label) return label;
+	}
+	return titleText(raw);
+}
+
+function shipDisplay(value: unknown, catalog?: BuildCatalog | null): string {
+	const raw = String(value ?? '').trim();
+	if (!raw) return '';
+	const fromCatalog = catalog?.ships?.[raw] ?? catalog?.ships?.[raw.toLowerCase()];
+	if (fromCatalog?.name) return fromCatalog.name;
+	return titleText(raw);
+}
+
+function actionDisplay(required: unknown): string {
+	if (!required || typeof required !== 'object') return '';
+	const rec = required as Record<string, unknown>;
+	const reqType = String(rec.type ?? '').trim();
+	if (!reqType) return '';
+	const display = ACTION_DISPLAY_NAMES[reqType.toLowerCase()] ?? reqType;
+	const difficulty = String(rec.difficulty ?? '').trim();
+	return difficulty
+		? `Requires ${display} action (${difficulty})`
+		: `Requires ${display} action`;
+}
+
+function thresholdDisplay(expr: unknown): string {
+	const text = String(expr ?? '').trim();
+	const match = /^(\d+)\s+OR\s+(MORE|HIGHER|LESS|LOWER)$/i.exec(text);
+	if (match) return `${match[1]} or ${match[2].toLowerCase()}`;
+	return text;
+}
+
+function restrictionReadableLabels(
+	restriction: Record<string, unknown>,
+	catalog?: BuildCatalog | null,
+): string[] {
+	const labels: string[] = [];
+	const listValues = (value: unknown): string[] =>
+		Array.isArray(value)
+			? value.map((v) => String(v ?? '').trim()).filter(Boolean)
+			: [];
+	for (const [key, value] of Object.entries(restriction ?? {})) {
+		if (key === 'factions') {
+			const names = listValues(value).map((v) => factionDisplay(v, catalog)).filter(Boolean);
+			if (names.length) labels.push(`${names.join(' or ')} faction`);
+		} else if (key === 'ships') {
+			const names = listValues(value).map((v) => shipDisplay(v, catalog)).filter(Boolean);
+			if (names.length) labels.push(`${names.join(' or ')} only`);
+		} else if (key === 'sizes') {
+			const values = listValues(value);
+			if (values.length) labels.push(`${values.join('/')} ship`);
+		} else if (key === 'keywords') {
+			const values = listValues(value);
+			if (values.length) labels.push(`${values.join(' or ')} keyword`);
+		} else if (key === 'names') {
+			const values = listValues(value);
+			if (values.length) labels.push(`${values.join(' or ')} pilot`);
+		} else if (key === 'shipAbility') {
+			const values = listValues(value);
+			if (values.length) labels.push(`Requires ${values.join(' or ')} ship ability`);
+		} else if (key === 'force_side') {
+			const values = listValues(value);
+			if (values.length) {
+				labels.push(
+					`Requires ${values.map((v) => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase()).join(' or ')} side Force`,
+				);
+			}
+		} else if (key === 'action') {
+			const label = actionDisplay(value);
+			if (label) labels.push(label);
+		} else if (key === 'arcs') {
+			const values = listValues(value);
+			if (values.length) labels.push(`Requires ${values.join(' or ')}`);
+		} else if (key === 'shields' || key === 'initiative' || key === 'energy') {
+			const values = (Array.isArray(value) ? value : [])
+				.map((v) => thresholdDisplay(v))
+				.filter(Boolean);
+			if (values.length) {
+				const prefix = key.charAt(0).toUpperCase() + key.slice(1);
+				labels.push(`${prefix} ${values.join(' or ')}`);
+			}
+		} else if (key === 'equipped') {
+			const values = listValues(value);
+			if (values.length) labels.push(`Requires ${values.join(' or ')} equipped`);
+		} else if (key === 'solitary') {
+			if (value === true) labels.push('Solitary');
+		} else if (key === 'standardized') {
+			if (value === true) labels.push('Standardized');
+		} else if (key === 'non-limited') {
+			if (value === true) labels.push('Non-limited ship');
+		} else if (Array.isArray(value)) {
+			labels.push(`${key}: ${value.map(String).join(' or ')}`);
+		} else if (value && typeof value === 'object') {
+			const details = Object.entries(value as Record<string, unknown>)
+				.map(([k, v]) => `${k}=${String(v)}`)
+				.join(', ');
+			labels.push(details ? `${key}: ${details}` : key);
+		} else if (value !== null && value !== undefined && value !== false) {
+			labels.push(`${key}: ${String(value)}`);
 		}
 	}
-	return parts.join(', ');
+	return labels;
+}
+
+/** Readable requirement labels for an upgrade card (mirrors backend catalog). */
+export function upgradeRequirements(
+	card: CatalogUpgrade | null | undefined,
+	catalog?: BuildCatalog | null,
+): string[] {
+	if (!card) return [];
+	if (Array.isArray(card.requirements) && card.requirements.length) {
+		return [...card.requirements];
+	}
+	if (Array.isArray(card.requirements) && !(card.restrictions ?? []).length) {
+		return [];
+	}
+	const labels: string[] = [];
+	const seen = new Set<string>();
+	for (const restriction of card.restrictions ?? []) {
+		if (!restriction || typeof restriction !== 'object') continue;
+		for (const label of restrictionReadableLabels(restriction, catalog)) {
+			if (label && !seen.has(label)) {
+				seen.add(label);
+				labels.push(label);
+			}
+		}
+	}
+	return labels;
+}
+
+/** Requirement labels for the restrictions that fail on this pilot/ship. */
+export function upgradeRequirementFailures(
+	card: CatalogUpgrade | null | undefined,
+	pilot: CatalogPilot | null | undefined,
+	otherCards: CatalogUpgrade[] = [],
+	catalog?: BuildCatalog | null,
+): string[] {
+	if (!card || !pilot) return [];
+	const ctx: PilotContext = { pilot, otherCards };
+	const failures: string[] = [];
+	const seen = new Set<string>();
+	for (const restriction of card.restrictions ?? []) {
+		if (!restriction || typeof restriction !== 'object') continue;
+		if (restrictionMatches(restriction, ctx)) continue;
+		const labels = restrictionReadableLabels(restriction, catalog);
+		if (!labels.length) labels.push(JSON.stringify(restriction));
+		for (const label of labels) {
+			if (label && !seen.has(label)) {
+				seen.add(label);
+				failures.push(label);
+			}
+		}
+	}
+	return failures;
 }
 
 function hasStandardizedRestriction(card: CatalogUpgrade): boolean {
@@ -655,8 +836,9 @@ export function validateSquad(squad: SquadDocument, catalog: BuildCatalog): Vali
 		path = '',
 		pilotIndex: number | null = null,
 		cardId: string | null = null,
+		requirements: string[] | null = null,
 	) {
-		const issue = makeIssue(code, message, path, pilotIndex, cardId);
+		const issue = makeIssue(code, message, path, pilotIndex, cardId, requirements);
 		errors.push(issue);
 		if (pilotIndex !== null && pilotIndex >= 0 && pilotIndex < pilotResults.length) {
 			pilotResults[pilotIndex].errors.push(issue);
@@ -891,13 +1073,15 @@ export function validateSquad(squad: SquadDocument, catalog: BuildCatalog): Vali
 			selectedWithSlot.forEach(([card, uid], selIndex) => {
 				const otherCards = fixedCards.concat(selectedCards.filter((_, k) => k !== selIndex));
 				if (!upgradeRestrictionsMatch(card, { pilot: pilotCard, otherCards })) {
-					const detail = describeRestriction(card);
+					const failures = upgradeRequirementFailures(card, pilotCard, otherCards, catalog);
+					const detail = failures.join(', ');
 					addError(
 						'upgrade_restriction',
 						`${card.name || uid} cannot be equipped on ${pilotCard.name || pilotId}${detail ? ` (${detail})` : ''}.`,
 						`${basePath}.upgrades[${selIndex}]`,
 						index,
 						uid,
+						failures,
 					);
 				}
 			});

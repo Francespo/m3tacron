@@ -90,6 +90,18 @@ def fake_catalog() -> dict[str, Any]:
         "p_restricted": pilot("p_restricted", name="Generic Restricted", restricted=2, limited=0, cost=10),
         "p_astromech": pilot("p_astromech", name="Astro Pilot", slots=["Astromech"], cost=16),
         "p_grants": pilot("p_grants", name="Grant Pilot", slots=["Modification"]),
+        "p_unlimited": pilot(
+            "p_unlimited",
+            name="Unlimited Pilot",
+            limited=0,
+            slots=["Talent"],
+        ),
+        "p_energy": pilot(
+            "p_energy",
+            name="Energy Pilot",
+            slots=["Modification"],
+            energy=5,
+        ),
         "p_boost": pilot(
             "p_boost",
             name="Boost Pilot",
@@ -202,6 +214,38 @@ def fake_catalog() -> dict[str, Any]:
             cost=0,
             slots=["Modification"],
             restrictions=[{"shipAbility": ["Ability X"]}],
+        ),
+        "r_nonlimited": upgrade(
+            "r_nonlimited",
+            name="Non Limited Only",
+            cost=0,
+            slots=["Talent"],
+            limited=0,
+            restrictions=[{"non-limited": True}],
+        ),
+        "r_nonlimited_false": upgrade(
+            "r_nonlimited_false",
+            name="Non Limited False",
+            cost=0,
+            slots=["Talent"],
+            restrictions=[{"non-limited": False}],
+        ),
+        "r_energy": upgrade(
+            "r_energy",
+            name="Energy 5",
+            cost=0,
+            slots=["Modification"],
+            restrictions=[{"energy": ["5 OR HIGHER"]}],
+        ),
+        "r_multi": upgrade(
+            "r_multi",
+            name="Multi Requirement",
+            cost=0,
+            slots=["Talent"],
+            restrictions=[
+                {"factions": ["galacticempire"]},
+                {"action": {"type": "Boost", "difficulty": "Red"}},
+            ],
         ),
         "r_force": upgrade(
             "r_force",

@@ -132,6 +132,7 @@ export interface CatalogUpgrade {
 	slot_options?: string[][];
 	slot_grants?: Array<{ slot: string; amount: number }>;
 	restrictions?: Array<Record<string, unknown>>;
+	requirements?: string[];
 	sides?: CatalogUpgradeSide[];
 	standard?: boolean;
 	extended?: boolean;
@@ -165,6 +166,7 @@ export interface ValidationIssue {
 	path?: string;
 	pilot_index?: number | null;
 	card_id?: string | null;
+	requirements?: string[];
 }
 
 export interface ValidatedUpgrade {

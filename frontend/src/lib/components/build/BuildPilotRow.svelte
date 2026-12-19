@@ -146,8 +146,8 @@
 			</div>
 
 			<div class="flex items-start gap-2 sm:gap-3">
-				<!-- Large pilot card -->
-				<div class="relative w-[106px] sm:w-[136px] lg:w-[112px] xl:w-[144px] shrink-0">
+				<!-- Large pilot card (~140-150px on desktop) -->
+				<div class="relative w-[104px] sm:w-[124px] lg:w-[140px] xl:w-[146px] shrink-0">
 					{#if pilotImage(pilotCard)}
 						<img
 							src={pilotImage(pilotCard)}
@@ -171,7 +171,7 @@
 							<span class="uppercase tracking-wider">Fixed upgrades</span>
 							<span>{fixedCards.length} cards</span>
 						</div>
-						<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-1.5 sm:gap-2 items-start">
+						<div class="grid grid-cols-2 gap-2 items-start">
 							{#each fixedCards as fixed (fixed.uid + ':' + fixed.index)}
 								{@const card = fixed.card}
 								<div
@@ -216,7 +216,8 @@
 							</span>
 						</div>
 
-						<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-1.5 sm:gap-2 items-start">
+						<!-- Large readable 2-column card grid -->
+						<div class="grid grid-cols-2 gap-2 items-start">
 							{#each tiles as tile (tile.key)}
 								{#if tile.card && tile.entry}
 									{@const card = tile.card}
@@ -251,7 +252,7 @@
 												</span>
 											</span>
 										{/if}
-										<span class="absolute left-1.5 top-1.5 rounded border border-white/45 bg-black/85 px-1.5 py-0.5 text-[10px] font-mono font-bold text-white leading-none">
+										<span class="absolute left-1.5 top-1.5 z-10 rounded border border-white/45 bg-black/85 px-1.5 py-0.5 text-[10px] font-mono font-bold text-white leading-none">
 											{card.cost} LV
 										</span>
 									</button>
@@ -259,16 +260,16 @@
 									<button
 										type="button"
 										onclick={() => onOpenPicker({ pilotIndex: index, slotFilter: canonicalSlot(tile.slot) })}
-										class="relative aspect-[523/374] w-full rounded-md border border-dashed flex flex-col items-center justify-center gap-1 p-1.5 transition-colors {slotIsActive(tile.slot)
+										class="relative aspect-[523/374] w-full rounded-md border border-dashed flex flex-col items-center justify-center gap-1.5 p-2 transition-colors {slotIsActive(tile.slot)
 											? 'border-white bg-white/[0.08] text-primary shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
 											: 'border-white/20 bg-white/[0.02] text-secondary hover:text-primary hover:border-white/50 hover:bg-white/[0.04]'}"
 										aria-label={`Add ${tile.slot} upgrade`}
 										title={`Add ${tile.slot} upgrade`}
 									>
-										<span class="absolute right-1.5 top-1 text-[11px] leading-none text-secondary/50" aria-hidden="true">+</span>
-										<span class="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-white/15 bg-black/50">
+										<span class="absolute right-2 top-1.5 text-xs leading-none text-secondary/50" aria-hidden="true">+</span>
+										<span class="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-white/15 bg-black/50">
 											<i
-												class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(tile.slot)} text-[22px] leading-none"
+												class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(tile.slot)} text-2xl leading-none"
 												aria-hidden="true"
 											></i>
 										</span>
@@ -279,7 +280,7 @@
 								{/if}
 							{/each}
 						</div>
-						<p class="text-[10px] text-secondary/50 leading-snug">
+						<p class="hidden sm:block text-[10px] text-secondary/50 leading-snug">
 							Click a filled card to replace or remove it. Click an empty slot to browse upgrades.
 						</p>
 					{/if}
@@ -329,32 +330,27 @@
 					{loadoutSpent}/{loadoutCap} LV
 				</span>
 			</div>
-			<div class="h-1 rounded-full bg-white/10 overflow-hidden">
-				<div
-					class="h-full rounded-full {overLoadout ? 'bg-red-400' : 'bg-white/85'}"
-					style="width: {loadoutPct}%"
-				></div>
-			</div>
 			<div class="flex flex-wrap items-center gap-1">
 				{#each entries as entry (entry.slotKey + ':' + entry.itemIndex)}
-					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-mono text-secondary">
+					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-sans text-secondary">
+						<i
+							class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(entry.card.type)} shrink-0 text-[11px] leading-none text-secondary/80"
+							aria-hidden="true"
+						></i>
 						<span class="break-words">{entry.card.name}</span>
-						<b class="shrink-0 font-semibold text-primary">{entry.card.cost}</b>
+						<b class="shrink-0 font-mono font-semibold text-primary">{entry.card.cost}</b>
 					</span>
 				{/each}
 				{#each fixedCards as fixed (fixed.uid + ':' + fixed.index)}
-					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-mono text-secondary">
+					<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-white/15 bg-white/[0.03] px-1.5 py-0.5 text-[9px] font-sans text-secondary">
+						<i
+							class="xwing-miniatures-font xwing-miniatures-font-{slotFontClass(fixed.card?.type)} shrink-0 text-[11px] leading-none text-secondary/80"
+							aria-hidden="true"
+						></i>
 						<span class="break-words">{fixed.card?.name || fixed.uid}</span>
-						<b class="shrink-0 font-semibold text-primary">fixed</b>
+						<b class="shrink-0 font-mono font-semibold text-primary">fixed</b>
 					</span>
 				{/each}
-				{#if !pilotCard.is_standard_loadout}
-					{#each tiles.filter((tile) => !tile.card) as tile (tile.key)}
-						<span class="inline-flex max-w-full items-center gap-1 rounded-full border border-dashed border-white/20 px-1.5 py-0.5 text-[9px] font-mono text-secondary/60">
-							+ {tile.slot}
-						</span>
-					{/each}
-				{/if}
 			</div>
 		</div>
 		<span class="shrink-0 self-center text-secondary/50 text-base leading-none" aria-hidden="true">›</span>

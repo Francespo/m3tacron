@@ -590,6 +590,55 @@
 				<div class="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px] items-stretch">
 					<!-- Tabletop column -->
 					<main bind:this={mainEl} class="min-w-0 min-h-0 overflow-y-auto custom-scrollbar pb-24 lg:pb-2 pr-0.5 space-y-2.5">
+					{#if squad.pilots.length > 0}
+						<!-- Mobile pilot card strip (selected highlighted) -->
+						<div class="lg:hidden flex gap-1.5 overflow-x-auto custom-scrollbar pb-0.5" aria-label="Squad pilot cards">
+							{#each squad.pilots as pilot, index (pilot.id + ':' + index)}
+								{@const card = catalog.pilots?.[pilot.id]}
+								{#if card}
+									{@const pval = validation?.pilots?.[index]}
+									{@const spent =
+										pval?.loadout_spent ??
+										Object.values(pilot.upgrades ?? {})
+											.flat()
+											.reduce(
+												(sum, uid) => sum + Number(catalog.upgrades?.[uid]?.cost ?? 0),
+												0,
+											)}
+									{@const cap = Number(pval?.loadout_cap ?? card.loadout ?? 0)}
+									<button
+										type="button"
+										onclick={() => selectPilot(index)}
+										aria-label={`Select ${card.name} card`}
+										aria-pressed={index === selectedPilotIndex}
+										class="flex-1 min-w-[72px] max-w-[130px] rounded-md border p-1 text-center transition-colors {index === selectedPilotIndex
+											? 'border-white/60 bg-white/[0.07] shadow-[0_0_0_1px_rgba(255,255,255,0.1)]'
+											: 'border-[#1e1e1e] bg-[#0b0b0b] hover:border-white/30'}"
+									>
+										{#if pilotImage(card)}
+											<img
+												src={pilotImage(card)}
+												alt=""
+												class="w-full aspect-[503/700] object-cover rounded border border-white/10 display-block"
+												loading="lazy"
+											/>
+										{:else}
+											<div class="w-full aspect-[503/700] rounded border border-white/10 bg-black flex items-center justify-center">
+												<FactionIcon faction={card.faction} size="sm" />
+											</div>
+										{/if}
+										<span class="mt-1 block truncate text-[9px] font-sans font-semibold text-primary leading-tight">
+											{card.name}
+										</span>
+										<span class="block text-[8px] font-mono text-secondary/60">
+											{spent}/{cap} LV
+										</span>
+									</button>
+								{/if}
+							{/each}
+						</div>
+					{/if}
+
 					<div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
 						<div class="min-w-0">
 							<p class="text-[10px] font-mono uppercase tracking-[0.16em] text-secondary/70">

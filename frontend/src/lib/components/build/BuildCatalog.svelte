@@ -112,6 +112,7 @@
 					pilot.ability,
 					pilot.ship_ability?.name,
 					pilot.ship_ability?.text,
+					pilot.text,
 					(pilot.keywords ?? []).join(' '),
 				]
 					.join(' ')
@@ -335,12 +336,14 @@
 					<div class="flex items-start justify-between gap-2">
 						<div class="min-w-0">
 							<h3 class="flex items-start gap-1.5 text-sm font-sans font-bold text-primary leading-tight break-words">
-								<span class="min-w-0 break-words">{previewPilot.name}</span>
 								<FactionIcon faction={previewPilot.faction} size="xs" className="shrink-0 mt-0.5" />
+								<span class="min-w-0 break-words">{previewPilot.name}</span>
 							</h3>
 							<p class="mt-0.5 text-[10px] font-mono text-secondary/70 break-words">
 								{previewPilot.ship_name || previewPilot.ship} · I{previewPilot.initiative ?? 0}
-								{#if previewPilot.loadout}· LV {previewPilot.loadout}{/if}
+								· LV {previewPilot.loadout ?? 0}
+								{#if (previewPilot.limited ?? 0) > 0}· LIM {previewPilot.limited}{/if}
+								{#if (previewPilot.restricted ?? 0) > 0}· REST {previewPilot.restricted}{/if}
 							</p>
 						</div>
 						<div class="shrink-0 flex flex-col items-end gap-1">
@@ -430,37 +433,38 @@
 						disabled={row.blocked}
 						onfocus={() => (previewId = row.pilot.id)}
 						onclick={() => (previewId = row.pilot.id)}
-						aria-label={`${row.pilot.name}, ${row.pilot.cost} points${row.blocked ? ', unavailable' : ''}`}
+						aria-label={`${row.pilot.name}, ${row.pilot.cost} points${row.blocked ? `, unavailable: ${row.reason}` : ''}`}
 						title={row.reason || row.pilot.name}
-						class="w-full flex items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors {row.blocked
-							? 'border-border-dark/60 bg-black/20 opacity-35 grayscale cursor-not-allowed'
+						class="w-full flex items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors {row.blocked
+							? 'border-border-dark/60 bg-black/20 grayscale cursor-not-allowed'
 							: active
 								? 'border-white/45 bg-white/[0.07]'
 								: 'border-[#1c1c1c] bg-black/30 hover:border-white/25 hover:bg-white/[0.03]'}"
 					>
-						<FactionIcon faction={row.pilot.faction} size="sm" className="shrink-0" />
-						<StatIcon
-							type={row.pilot.ship}
-							size="1rem"
-							color="rgba(255,255,255,0.6)"
-							isShip={true}
-							className="shrink-0"
+						<FactionIcon
+							faction={row.pilot.faction}
+							size="sm"
+							className="shrink-0 mt-0.5 {row.blocked ? 'opacity-40' : ''}"
 						/>
 						<span class="min-w-0 flex-1">
-							<span class="block text-xs font-sans font-semibold text-primary leading-tight break-words">
-								{row.pilot.name}
+							<span class="flex items-center justify-between gap-2 {row.blocked ? 'opacity-40' : ''}">
+								<span class="min-w-0 text-xs font-sans font-semibold text-primary leading-tight break-words">
+									{row.pilot.name}
+								</span>
+								<span class="shrink-0 flex items-center gap-1">
+									<span class="rounded border border-white/25 bg-black px-1 py-0.5 text-[9px] font-mono text-primary">
+										{row.pilot.cost} pts
+									</span>
+									<span class="text-[9px] font-mono text-secondary/55">
+										LV {row.pilot.loadout ?? 0}
+									</span>
+								</span>
 							</span>
-							<span class="mt-0.5 block text-[10px] font-mono text-secondary/65 truncate">
-								{row.pilot.ship_name || row.pilot.ship} · I{row.pilot.initiative ?? 0}
-							</span>
-						</span>
-						<span class="shrink-0 text-right">
-							<span class="block rounded border border-white/25 bg-black px-1 py-0.5 text-[9px] font-mono text-primary">
-								{row.pilot.cost} pts
-							</span>
-							<span class="mt-0.5 block text-[9px] font-mono text-secondary/50">
-								LV {row.pilot.loadout ?? 0}
-							</span>
+							{#if row.blocked && row.reason}
+								<span class="mt-0.5 block text-[10px] font-mono leading-snug text-secondary/80">
+									{row.reason}
+								</span>
+							{/if}
 						</span>
 					</button>
 				</div>
@@ -468,8 +472,8 @@
 		</div>
 
 		<div class="flex items-center justify-between gap-2 pt-1 text-[10px] font-mono text-secondary/50">
-			<span>{candidateRows.filter((row) => !row.blocked).length} legal · hover a row for artwork</span>
-			<span>{previewPilot ? previewPilot.name : ''}</span>
+			<span>{candidateRows.filter((row) => !row.blocked).length} legal · click a row for details</span>
+			<span class="truncate">{previewPilot ? previewPilot.name : ''}</span>
 		</div>
 	</div>
 </div>

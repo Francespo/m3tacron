@@ -30,6 +30,7 @@ from .schemas import (
     CatalogUpgrade,
     CatalogUpgradeSide,
 )
+from .rules import upgrade_requirement_labels
 from .slots import canonical_slot
 from .yasb_ids import load_yasb_ids
 
@@ -104,6 +105,16 @@ def _build_catalog() -> dict[str, Any]:
     yasb_ids = load_yasb_ids()
     yasb_pilot_ids = yasb_ids["pilots"]
     yasb_upgrade_ids = yasb_ids["upgrades"]
+    faction_names = {
+        str(xws): str((info or {}).get("name") or xws)
+        for xws, info in raw_factions.items()
+        if xws
+    }
+    ship_names = {
+        str(xws): str((ship or {}).get("name") or xws)
+        for xws, ship in raw_ships.items()
+        if xws
+    }
 
     standard_pilots: dict[str, dict[str, Any]] = {}
     used_ships: dict[str, set[str]] = {}
@@ -200,6 +211,11 @@ def _build_catalog() -> dict[str, Any]:
             slot_options=slot_options,
             slot_grants=_slot_grants(sides_raw),
             restrictions=[r for r in (u.get("restrictions") or []) if isinstance(r, dict)],
+            requirements=upgrade_requirement_labels(
+                u,
+                ship_names=ship_names,
+                faction_names=faction_names,
+            ),
             sides=[CatalogUpgradeSide(**s).model_dump() for s in sides],
             standard=bool(u.get("standard", False)),
             extended=bool(u.get("extended", False)),

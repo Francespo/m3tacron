@@ -421,6 +421,78 @@ def test_upgrade_restrictions_accept_matching_ship():
         assert "upgrade_restriction" not in _codes(result), (pilot_id, upgrade_id, _codes(result))
 
 
+def test_energy_restriction_and_multiple_failure_labels():
+    catalog = fake_catalog()
+    blocked = validate_squad(
+        _squad([_pilot("p1", {"modification": ["r_energy"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    energy_issue = next(e for e in blocked["errors"] if e["code"] == "upgrade_restriction")
+    assert energy_issue["requirements"] == ["Energy 5 or higher"]
+
+    allowed = validate_squad(
+        _squad([_pilot("p_energy", {"modification": ["r_energy"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    assert "upgrade_restriction" not in _codes(allowed)
+
+    multi = validate_squad(
+        _squad([_pilot("p1", {"talent": ["r_multi"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    multi_issue = next(e for e in multi["errors"] if e["code"] == "upgrade_restriction")
+    assert multi_issue["requirements"] == [
+        "Galactic Empire faction",
+        "Requires Boost action (Red)",
+    ]
+    assert "Galactic Empire faction" in multi_issue["message"]
+    assert "Requires Boost action (Red)" in multi_issue["message"]
+
+
+def test_non_limited_restriction_requires_unlimited_pilot():
+    catalog = fake_catalog()
+    blocked = validate_squad(
+        _squad([_pilot("p1", {"talent": ["r_nonlimited"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    assert "upgrade_restriction" in _codes(blocked)
+    issue = next(e for e in blocked["errors"] if e["code"] == "upgrade_restriction")
+    assert issue["requirements"] == ["Non-limited ship"]
+    assert "Non-limited ship" in issue["message"]
+
+    allowed = validate_squad(
+        _squad([_pilot("p_unlimited", {"talent": ["r_nonlimited"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    assert "upgrade_restriction" not in _codes(allowed)
+
+    # A false non-limited flag does not add a restriction.
+    unchanged = validate_squad(
+        _squad([_pilot("p1", {"talent": ["r_nonlimited_false"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    assert "upgrade_restriction" not in _codes(unchanged)
+
+
+def test_restriction_failures_expose_readable_requirement_labels():
+    catalog = fake_catalog()
+    result = validate_squad(
+        _squad([_pilot("p1", {"talent": ["r_action"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    issue = next(e for e in result["errors"] if e["code"] == "upgrade_restriction")
+    assert issue["requirements"] == ["Requires Boost action (Red)"]
+    assert "Requires Boost action (Red)" in issue["message"]
+
+    size_result = validate_squad(
+        _squad([_pilot("p1", {"talent": ["r_size"]}), _pilot("p2"), _pilot("p3")]),
+        catalog,
+    )
+    size_issue = next(e for e in size_result["errors"] if e["code"] == "upgrade_restriction")
+    assert size_issue["requirements"] == ["Medium ship"]
+    assert "(Medium ship)" in size_issue["message"]
+
+
 def test_equipped_restriction_does_not_satisfy_itself():
     catalog = fake_catalog()
     # r_equipped is an Illicit card that requires another Illicit card equipped.
