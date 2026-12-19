@@ -8,20 +8,15 @@ unimportable after the 2026-10-24 deploy.
 """
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 POINTS_HISTORY_DIR = Path(__file__).resolve().parent
 REPO_ROOT = POINTS_HISTORY_DIR.parents[1]
 
-# Default fallback dates in case files are missing or unreadable
-DEFAULT_LATEST_DATES: Dict[str, str] = {
-    "legacy": "2026-09-26",
-    "xwa": "2026-10-11",
-    "amg": "2024-09-06",
-    "ffg": "2020-11-24",
-}
+# The JSON files in external_data/points_history are the single source of truth.
+# Do not add release-date fallbacks here: a data-only sync cannot update code,
+# and a stale fallback would silently become a second source of truth again.
 
 
 def _normalize_system(system_or_format: str) -> str:
@@ -64,7 +59,7 @@ def get_latest_points_date(system_or_format: str) -> Optional[str]:
     data = load_points_history(system)
     if data and "latest_date" in data:
         return data["latest_date"]
-    return DEFAULT_LATEST_DATES.get(system)
+    return None
 
 
 def get_points_updates(system_or_format: str) -> List[Dict[str, Any]]:

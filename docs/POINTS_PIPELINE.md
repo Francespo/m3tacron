@@ -90,6 +90,12 @@ the first update, no duplicates/future dates, frontend vs `external_data`
 agreement, and non-empty generated manifests. It runs in PR CI and in the sync
 workflow before the PR is opened.
 
+The backend points-history tests derive their expectations from
+`external_data/points_history/*.json` (latest date/version, alias mapping,
+ordering and uniqueness) instead of pinning the current release, and the
+frontend/backend loaders have no hardcoded release-date fallbacks. A data-only
+points update therefore needs no test or code edits to pass required CI.
+
 ## Failure modes
 
 | Symptom | Check | Fix |
@@ -102,6 +108,7 @@ workflow before the PR is opened.
 | API unreachable | `Pipeline health` issue | `docker ps`, backend logs, Coolify deployment |
 | Deployed points stale | API `date_range` vs repo `points-history.json` | Merge the sync PR, wait for deploy |
 | Wrong date/version recorded | `points_history/*.json` | Revert the unified data commit; fix the source report |
+| Validator rejects a future points date | `validate_points_pipeline.py` compares `latest_date`/entry dates with today | Wait until the effective date and rerun the sync, or fix the date upstream; no m3tacron code change is needed |
 
 `Pipeline Health` runs at 01:15, 07:15, 13:15 and 19:15 UTC. It maintains a
 single issue `Pipeline health: points/data drift` and closes it automatically
