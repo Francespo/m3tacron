@@ -95,7 +95,7 @@ jobs:
           PR: ${{ steps.target.outputs.pr }}
           EXPECTED_SHA: ${{ steps.target.outputs.sha }}
           URL: ${{ steps.target.outputs.url }}
-          WAIT_SECONDS: "1500"
+          WAIT_SECONDS: "600"
           POLL_SECONDS: "25"
         run: |
           set -uo pipefail
