@@ -1,0 +1,133 @@
+{
+  "schema": "m3ta.legality.parity.v1",
+  "card_source": "XWA Standard 50P 2.1.1 (build catalog)",
+  "notes": "Handcrafted parity cases against DeepWing origin/feat/listbuilder:listbuilder/legality.py. Expected m3tacron outputs are authoritative for current-points revalidation; documented divergences record intentional differences.",
+  "cases": [
+    {
+      "id": "real_valid_3ship",
+      "catalog": "real",
+      "kind": "squad",
+      "input": {
+        "faction": "rebelalliance",
+        "obstacles": ["coreasteroid2", "coreasteroid4", "coreasteroid5"],
+        "pilots": [
+          {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": {}},
+          {"id": "lukeskywalker", "upgrades": {}},
+          {"id": "wedgeantilles", "upgrades": {}}
+        ]
+      },
+      "m3tacron": {"legal": true, "error_codes": []},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "equal"
+    },
+    {
+      "id": "force_capacity_2_force_upgrades",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "kyloren",
+      "input": {"force-power": ["heightenedperception", "instinctiveaim"]},
+      "m3tacron": {"legal": true, "error_codes": []},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "equal",
+      "notes": "Force capacity is max(printed Force slots, force.value); Kylo has 1 printed Force slot and force 2."
+    },
+    {
+      "id": "weapon_hardpoint_wildcard",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "quinnjast",
+      "input": {"cannon": ["heavylasercannon"]},
+      "m3tacron": {"legal": true, "error_codes": []},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "equal",
+      "notes": "Ship ability Weapon Hardpoint accepts one Cannon/Torpedo/Missile upgrade."
+    },
+    {
+      "id": "versatile_frame_wildcard",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "knack",
+      "input": {"torpedo": ["homingtorpedoes"]},
+      "m3tacron": {"legal": true, "error_codes": []},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "equal",
+      "notes": "Ship ability Versatile Frame accepts one Torpedo/Missile upgrade."
+    },
+    {
+      "id": "multi_slot_also_occupies",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "captainoicunn",
+      "input": {"crew": ["deathtroopers"]},
+      "m3tacron": {"legal": true, "error_codes": []},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "equal",
+      "notes": "Death Troopers consumes two Crew slots (also_occupies_upgrades)."
+    },
+    {
+      "id": "unequips_and_confers_grants",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "chopper-gauntletfighter",
+      "input": {"modification": ["dropseatbay"]},
+      "m3tacron": {"legal": true, "error_codes": []},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "equal",
+      "notes": "Drop-Seat Bay removes Payload and adds two Crew slots via slot grants."
+    },
+    {
+      "id": "sl_extra_upgrade_divergence",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "lieutenantlehuse-evacuationofdqar",
+      "input": {"talent": ["predator"]},
+      "m3tacron": {"legal": false, "error_codes": ["standard_loadout"]},
+      "deepwing": {"strict_violations": [], "strict_warnings": ["SL_EXTRA"]},
+      "parity": "documented_divergence",
+      "notes": "m3tacron rejects extra upgrades on Standard Loadout pilots; DeepWing warns only."
+    },
+    {
+      "id": "duplicate_upgrade_divergence",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "hansolo-modifiedyt1300lightfreighter",
+      "input": {"talent": ["predator", "predator"]},
+      "m3tacron": {"legal": false, "error_codes": ["duplicate_upgrade"]},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "documented_divergence",
+      "notes": "m3tacron enforces one copy per upgrade name per ship; DeepWing does not implement this rule."
+    },
+    {
+      "id": "missing_obstacles_divergence",
+      "catalog": "real",
+      "kind": "squad",
+      "input": {
+        "faction": "rebelalliance",
+        "obstacles": [],
+        "pilots": [
+          {"id": "hansolo-modifiedyt1300lightfreighter", "upgrades": {}},
+          {"id": "lukeskywalker", "upgrades": {}},
+          {"id": "wedgeantilles", "upgrades": {}}
+        ]
+      },
+      "m3tacron": {"legal": false, "error_codes": ["obstacles_count"]},
+      "deepwing": {"strict_violations": [], "strict_warnings": []},
+      "parity": "documented_divergence",
+      "notes": "DeepWing legality ignores obstacles; m3tacron full-squad validation requires 3 Standard obstacles."
+    },
+    {
+      "id": "current_points_strict_vs_revision_warning",
+      "catalog": "real",
+      "kind": "fragment",
+      "pilot": "captainoicunn",
+      "input": {
+        "crew": ["deathtroopers"],
+        "modification": ["retrofittedautothrusters-legendsandrelics"]
+      },
+      "m3tacron": {"legal": false, "error_codes": ["loadout_exceeded", "upgrade_restriction"]},
+      "deepwing": {"strict_violations": ["LOADOUT"], "strict_warnings": []},
+      "parity": "documented_divergence",
+      "notes": "DeepWing non-strict would only warn REVISION for pre-2.1.1 lists; recommender always enforces current points (and refits loadouts)."
+    }
+  ]
+}

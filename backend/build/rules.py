@@ -559,6 +559,456 @@ def _allocate_slots(
     return backtrack(0, Counter(available))
 
 
+def _pilot_wildcard_specs(pilot_card: dict[str, Any]) -> list[tuple[str, frozenset[str]]]:
+    """Return synthetic wildcard slot specs from the pilot's ship ability.
+
+    xwing-data2 omits the YASB pseudo-slots ``HardpointShip`` / ``VersatileShip``
+    used by ships whose ability grants a single weapon upgrade slot.  Without
+    these wildcards every historical list with a Torpedo/Cannon/Missile on such
+    a pilot is falsely rejected.
+    """
+    ability = pilot_card.get("ship_ability")
+    if isinstance(ability, dict):
+        name = _norm_text(ability.get("name"))
+        text = _norm_text(ability.get("text"))
+    else:
+        name = _norm_text(ability)
+        text = ""
+    specs: list[tuple[str, frozenset[str]]] = []
+    if "weapon hardpoint" in name or "weapon hardpoint" in text:
+        specs.append(("__wildcard_hardpoint__", frozenset({"Cannon", "Torpedo", "Missile"})))
+    if "versatile frame" in name or "versatile frame" in text:
+        specs.append(("__wildcard_versatile__", frozenset({"Torpedo", "Missile"})))
+    return specs
+
+
+def _pilot_available_slots(pilot_card: dict[str, Any]) -> tuple[Counter, list[tuple[str, frozenset[str]]]]:
+    """Effective upgrade-bar capacities: printed slots + Force value + wildcards."""
+    slots = [canonical_slot(s) for s in (pilot_card.get("slots") or []) if s]
+    available: Counter = Counter(slots)
+    force = pilot_card.get("force")
+    force_value = _as_int(force.get("value") if isinstance(force, dict) else force, 0)
+    if force_value > available.get("Force Power", 0):
+        available["Force Power"] += force_value - available.get("Force Power", 0)
+    wildcards = _pilot_wildcard_specs(pilot_card)
+    for wildcard_name, _allowed in wildcards:
+        available[wildcard_name] += 1
+    return available, wildcards
+
+
+def _expand_options_with_wildcards(
+    options: list[list[str]],
+    wildcards: list[tuple[str, frozenset[str]]],
+) -> list[list[str]]:
+    """Add wildcard-token alternatives for options that can use a wildcard slot."""
+    if not wildcards:
+        return options
+    expanded: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+
+    def add(option: list[str]) -> None:
+        key = tuple(sorted(option))
+        if key not in seen:
+            seen.add(key)
+            expanded.append(option)
+
+    for option in options:
+        add(list(option))
+        for wildcard_name, allowed in wildcards:
+            for index, slot in enumerate(option):
+                if canonical_slot(slot) in allowed:
+                    replacement = list(option)
+                    replacement[index] = wildcard_name
+                    add(replacement)
+    return expanded
+
+
+def _validate_pilot_entry(
+    index: int,
+    raw_pilot: Any,
+    pilots_catalog: dict[str, dict[str, Any]],
+    upgrades_catalog: dict[str, dict[str, Any]],
+    faction_valid: bool,
+    squad_faction: str,
+    squad_faction_raw: str,
+    faction_names: dict[str, str],
+    ship_names: dict[str, str],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Validate one pilot entry; return (pilot_result, errors, warnings, limit_entries, points)."""
+    if isinstance(raw_pilot, str):
+        raw_pilot = {"id": raw_pilot, "upgrades": {}}
+    if not isinstance(raw_pilot, dict):
+        raw_pilot = {}
+    pilot_id = str(raw_pilot.get("id") or raw_pilot.get("xws") or raw_pilot.get("name") or "")
+    requested_ship = str(raw_pilot.get("ship") or "")
+    pilot_card = pilots_catalog.get(pilot_id)
+    is_standard_loadout = bool(pilot_card and pilot_card.get("is_standard_loadout"))
+
+    pilot_result: dict[str, Any] = {
+        "index": index,
+        "pilot_id": pilot_id,
+        "name": (pilot_card or {}).get("name") or pilot_id,
+        "ship": (pilot_card or {}).get("ship") or requested_ship,
+        "faction": (pilot_card or {}).get("faction") or "",
+        "points": 0,
+        "loadout_cap": 0,
+        "loadout_spent": 0,
+        "loadout_remaining": 0,
+        "slots": list((pilot_card or {}).get("slots") or []),
+        "upgrades": [],
+        "errors": [],
+        "warnings": [],
+    }
+    errors: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    limit_entries: list[dict[str, Any]] = []
+
+    def add_error(
+        code: str,
+        message: str,
+        path: str = "",
+        pilot_index: int | None = None,
+        card_id: str | None = None,
+        requirements: list[str] | None = None,
+    ) -> None:
+        issue = _issue(code, message, path, pilot_index, card_id, requirements)
+        errors.append(issue)
+        if pilot_index == index:
+            pilot_result["errors"].append(issue)
+
+    base_path = f"pilots[{index}]"
+
+    if not pilot_card:
+        add_error(
+            "unknown_pilot",
+            f"Unknown pilot: {pilot_id or '(empty)'}",
+            f"{base_path}.id",
+            index,
+            pilot_id or None,
+        )
+        return pilot_result, errors, warnings, limit_entries, 0
+
+    pilot_points = _as_int(pilot_card.get("cost"), 0)
+    pilot_result["points"] = pilot_points
+    pilot_result["loadout_cap"] = _as_int(pilot_card.get("loadout"), 0)
+
+    if not pilot_card.get("standard", False):
+        add_error(
+            "not_standard",
+            f"{pilot_card.get('name') or pilot_id} is not legal in Standard.",
+            f"{base_path}.id",
+            index,
+            pilot_id,
+        )
+
+    if faction_valid:
+        card_faction = _normalize_faction(pilot_card.get("faction"))
+        if card_faction != squad_faction:
+            add_error(
+                "faction_mismatch",
+                f"{pilot_card.get('name') or pilot_id} is {card_faction}, not {squad_faction}.",
+                f"{base_path}.faction",
+                index,
+                pilot_id,
+            )
+    elif not squad_faction_raw:
+        add_error("faction_required", "Select a faction for the squad.", "faction", index)
+
+    if requested_ship and requested_ship != pilot_card.get("ship"):
+        add_error(
+            "ship_mismatch",
+            f"{pilot_card.get('name') or pilot_id} flies {pilot_card.get('ship')}, not {requested_ship}.",
+            f"{base_path}.ship",
+            index,
+            pilot_id,
+        )
+
+    limit_entries.append({
+        "name_key": _norm_name(pilot_card.get("name") or pilot_id),
+        "name": pilot_card.get("name") or pilot_id,
+        "limited": _as_int(pilot_card.get("limited"), 0),
+        "restricted": _as_int(pilot_card.get("restricted"), 0),
+        "pilot_index": index,
+        "card_id": pilot_id,
+        "is_pilot": True,
+        "card": pilot_card,
+    })
+
+    # Resolve selected upgrades. Standard Loadout pilots carry fixed upgrades
+    # implicitly; canonical codecs strip matching fixed ids, but tolerate them
+    # here as well.
+    raw_pairs = _flatten_pilot_upgrades(raw_pilot.get("upgrades"))
+    fixed_ids = list(pilot_card.get("standard_loadout") or []) if is_standard_loadout else []
+    fixed_set = set(fixed_ids)
+    upgrade_entries: list[tuple[str, str, dict[str, Any] | None, bool]] = []
+    for slot_key, uid in raw_pairs:
+        if is_standard_loadout and uid in fixed_set:
+            continue
+        upgrade_entries.append((slot_key, uid, upgrades_catalog.get(uid), False))
+
+    fixed_cards: list[dict[str, Any]] = []
+    for uid in fixed_ids:
+        card = upgrades_catalog.get(uid)
+        if not card:
+            continue
+        fixed_cards.append(card)
+        pilot_result["upgrades"].append({
+            "id": uid,
+            "slot": _slot_for_upgrade(card),
+            "name": card.get("name") or uid,
+            "type": card.get("type") or "",
+            "cost": 0,
+            "fixed": True,
+            "image": card.get("image") or "",
+            "limited": _as_int(card.get("limited"), 0),
+            "restricted": _as_int(card.get("restricted"), 0),
+        })
+        limit_entries.append({
+            "name_key": _norm_name(card.get("name") or uid),
+            "name": card.get("name") or uid,
+            "limited": _as_int(card.get("limited"), 0),
+            "restricted": _as_int(card.get("restricted"), 0),
+            "pilot_index": index,
+            "card_id": uid,
+            "is_pilot": False,
+            "card": card,
+        })
+
+    selected_cards: list[dict[str, Any]] = []
+    selected_upgrade_ids: list[str] = []
+    selected_cards_with_slot: list[tuple[dict[str, Any], str, str]] = []
+    loadout_spent = 0
+
+    for up_index, (slot_key, uid, card, _) in enumerate(upgrade_entries):
+        up_path = f"{base_path}.upgrades[{up_index}]"
+        if not card:
+            add_error(
+                "unknown_upgrade",
+                f"Unknown upgrade: {uid}",
+                up_path,
+                index,
+                uid,
+            )
+            continue
+        if not card.get("standard", False):
+            add_error(
+                "not_standard",
+                f"{card.get('name') or uid} is not legal in Standard.",
+                up_path,
+                index,
+                uid,
+            )
+        if card.get("standard_loadout_only", False):
+            add_error(
+                "standard_loadout_only",
+                f"{card.get('name') or uid} is only available as part of a Standard Loadout.",
+                up_path,
+                index,
+                uid,
+            )
+        if is_standard_loadout:
+            add_error(
+                "standard_loadout",
+                "Standard Loadout pilots cannot equip additional upgrades.",
+                up_path,
+                index,
+                uid,
+            )
+            continue
+
+        cost = _as_int(card.get("cost"), 0)
+        loadout_spent += cost
+        selected_cards.append(card)
+        selected_upgrade_ids.append(uid)
+        selected_cards_with_slot.append((card, uid, slot_key))
+        pilot_result["upgrades"].append({
+            "id": uid,
+            "slot": slot_xws_key_for_upgrade(card, slot_key),
+            "name": card.get("name") or uid,
+            "type": card.get("type") or "",
+            "cost": cost,
+            "fixed": False,
+            "image": card.get("image") or "",
+            "limited": _as_int(card.get("limited"), 0),
+            "restricted": _as_int(card.get("restricted"), 0),
+        })
+        limit_entries.append({
+            "name_key": _norm_name(card.get("name") or uid),
+            "name": card.get("name") or uid,
+            "limited": _as_int(card.get("limited"), 0),
+            "restricted": _as_int(card.get("restricted"), 0),
+            "pilot_index": index,
+            "card_id": uid,
+            "is_pilot": False,
+            "card": card,
+        })
+
+    # Per-ship duplicate upgrade name rule.
+    name_counts: dict[str, int] = defaultdict(int)
+    for card in fixed_cards + selected_cards:
+        name_counts[_norm_name(card.get("name"))] += 1
+    for name_key, count in name_counts.items():
+        if count > 1:
+            card_name = next(
+                (c.get("name") or c.get("xws") for c in fixed_cards + selected_cards if _norm_name(c.get("name")) == name_key),
+                name_key,
+            )
+            add_error(
+                "duplicate_upgrade",
+                f"A ship cannot equip more than one copy of {card_name}.",
+                f"{base_path}.upgrades",
+                index,
+            )
+
+    # Slot requirements + slot grants for non-standard-loadout pilots.
+    if not is_standard_loadout:
+        available, wildcards = _pilot_available_slots(pilot_card)
+        for card in selected_cards:
+            for grant_slot, amount in _slot_grants(card):
+                available[grant_slot] += amount
+        negative = [slot for slot, count in available.items() if count < 0]
+        if negative:
+            add_error(
+                "slot_capacity",
+                f"Upgrade slot grants leave negative slots on {pilot_card.get('name') or pilot_id}: {', '.join(sorted(negative))}.",
+                f"{base_path}.upgrades",
+                index,
+            )
+            for slot in negative:
+                available[slot] = 0
+
+        option_lists: list[list[list[str]]] = []
+        any_individual_failure = False
+        for card in selected_cards:
+            base_options = _upgrade_options(card)
+            if not base_options:
+                continue
+            options = _expand_options_with_wildcards(base_options, wildcards)
+            option_lists.append(options)
+            if not any(_slot_options_fit(opt, available) for opt in options):
+                any_individual_failure = True
+                required = min(base_options, key=len)
+                required_label = " + ".join(required)
+                add_error(
+                    "slot_requirement",
+                    f"{card.get('name') or card.get('xws')} requires {required_label} slot(s).",
+                    f"{base_path}.upgrades",
+                    index,
+                    card.get("xws") or card.get("id"),
+                )
+        if option_lists and not any_individual_failure:
+            if not _allocate_slots(option_lists, available):
+                add_error(
+                    "slot_allocation",
+                    f"Equipped upgrades on {pilot_card.get('name') or pilot_id} require overlapping slots.",
+                    f"{base_path}.upgrades",
+                    index,
+                )
+
+        # Upgrade restrictions (faction/ship/size/keywords/action/etc.)
+        for sel_index, (card, uid, _slot_key) in enumerate(selected_cards_with_slot):
+            other_cards = fixed_cards + selected_cards[:sel_index] + selected_cards[sel_index + 1:]
+            ctx = _PilotContext(pilot=pilot_card, other_cards=other_cards)
+            if not _upgrade_restrictions_match(card, ctx):
+                failures = upgrade_requirement_failures(
+                    card,
+                    ctx,
+                    ship_names=ship_names,
+                    faction_names=faction_names,
+                )
+                detail = ", ".join(failures)
+                suffix = f" ({detail})" if detail else ""
+                add_error(
+                    "upgrade_restriction",
+                    f"{card.get('name') or uid} cannot be equipped on {pilot_card.get('name') or pilot_id}{suffix}.",
+                    f"{base_path}.upgrades[{sel_index}]",
+                    index,
+                    uid,
+                    failures,
+                )
+
+    pilot_result["loadout_spent"] = loadout_spent
+    pilot_result["loadout_remaining"] = pilot_result["loadout_cap"] - loadout_spent
+    if not is_standard_loadout and loadout_spent > pilot_result["loadout_cap"]:
+        add_error(
+            "loadout_exceeded",
+            (
+                f"{pilot_card.get('name') or pilot_id} spends {loadout_spent} loadout "
+                f"(cap {pilot_result['loadout_cap']})."
+            ),
+            f"{base_path}.loadout",
+            index,
+            pilot_id,
+        )
+
+    # Save standardized info for cross-pilot check below.
+    pilot_result["_standardized_upgrade_ids"] = set(selected_upgrade_ids)
+    pilot_result["_standardized_cards"] = [
+        (uid, card)
+        for card, uid, _slot_key in selected_cards_with_slot
+        if _has_standardized_restriction(card)
+    ]
+    pilot_result["_is_standard_loadout"] = is_standard_loadout
+    pilot_result["_pilot_card"] = pilot_card
+    return pilot_result, errors, warnings, limit_entries, pilot_points
+
+
+def _apply_limited_restricted_solitary(
+    limit_entries: list[dict[str, Any]],
+    add_error,
+) -> None:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for entry in limit_entries:
+        grouped[entry["name_key"]].append(entry)
+
+    for _name_key, group in grouped.items():
+        display_name = group[0]["name"]
+        limited_caps = [e["limited"] for e in group if e["limited"] > 0]
+        if limited_caps:
+            cap = min(limited_caps)
+            if len(group) > cap:
+                excess = group[cap]
+                add_error(
+                    "limited",
+                    f"Limited {cap}: {display_name} can be included at most {cap} time(s) in a squad ({len(group)} included).",
+                    "squad",
+                    excess.get("pilot_index"),
+                    excess.get("card_id"),
+                )
+        restricted_caps = [e["restricted"] for e in group if e["restricted"] > 0]
+        if restricted_caps:
+            cap = min(restricted_caps)
+            if len(group) > cap:
+                excess = group[cap]
+                add_error(
+                    "restricted",
+                    f"Restricted {cap}: {display_name} can be included at most {cap} time(s) in a squad ({len(group)} included).",
+                    "squad",
+                    excess.get("pilot_index"),
+                    excess.get("card_id"),
+                )
+
+    solitary_by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for entry in limit_entries:
+        if entry.get("is_pilot"):
+            continue
+        card = entry.get("card") or {}
+        if _card_is_solitary(card):
+            upgrade_type = slot_lookup_key(card.get("type") or (card.get("slots") or [""])[0])
+            solitary_by_type[upgrade_type].append(entry)
+    for upgrade_type, entries in solitary_by_type.items():
+        if len(entries) > 1:
+            excess = entries[1]
+            label = entries[0]["card"].get("type") or upgrade_type
+            add_error(
+                "solitary",
+                f"Solitary: a squad can include only one {label} upgrade with the Solitary restriction.",
+                "squad",
+                excess.get("pilot_index"),
+                excess.get("card_id"),
+            )
+
+
 def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
     """Validate a SquadDocument against the catalog and compute current points."""
     rules = catalog.get("rules") or {}
@@ -586,8 +1036,6 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
     errors: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     pilot_results: list[dict[str, Any]] = []
-
-    # Entries used for cross-squad Limited / Restricted / Solitary checks.
     limit_entries: list[dict[str, Any]] = []
 
     def add_error(
@@ -617,308 +1065,22 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
     total_points = 0
 
     for index, raw_pilot in enumerate(raw_pilots):
-        if isinstance(raw_pilot, str):
-            raw_pilot = {"id": raw_pilot, "upgrades": {}}
-        if not isinstance(raw_pilot, dict):
-            raw_pilot = {}
-        pilot_id = str(raw_pilot.get("id") or raw_pilot.get("xws") or raw_pilot.get("name") or "")
-        requested_ship = str(raw_pilot.get("ship") or "")
-        pilot_card = pilots_catalog.get(pilot_id)
-        is_standard_loadout = bool(pilot_card and pilot_card.get("is_standard_loadout"))
-
-        pilot_result: dict[str, Any] = {
-            "index": index,
-            "pilot_id": pilot_id,
-            "name": (pilot_card or {}).get("name") or pilot_id,
-            "ship": (pilot_card or {}).get("ship") or requested_ship,
-            "faction": (pilot_card or {}).get("faction") or "",
-            "points": 0,
-            "loadout_cap": 0,
-            "loadout_spent": 0,
-            "loadout_remaining": 0,
-            "slots": list((pilot_card or {}).get("slots") or []),
-            "upgrades": [],
-            "errors": [],
-            "warnings": [],
-        }
+        pilot_result, pilot_errors, pilot_warnings, pilot_limit_entries, pilot_points = _validate_pilot_entry(
+            index,
+            raw_pilot,
+            pilots_catalog,
+            upgrades_catalog,
+            faction_valid,
+            squad_faction,
+            squad_faction_raw,
+            faction_names,
+            ship_names,
+        )
         pilot_results.append(pilot_result)
-        base_path = f"pilots[{index}]"
-
-        if not pilot_card:
-            add_error(
-                "unknown_pilot",
-                f"Unknown pilot: {pilot_id or '(empty)'}",
-                f"{base_path}.id",
-                index,
-                pilot_id or None,
-            )
-            continue
-
-        pilot_points = _as_int(pilot_card.get("cost"), 0)
+        errors.extend(pilot_errors)
+        warnings.extend(pilot_warnings)
+        limit_entries.extend(pilot_limit_entries)
         total_points += pilot_points
-        pilot_result["points"] = pilot_points
-        pilot_result["loadout_cap"] = _as_int(pilot_card.get("loadout"), 0)
-
-        if not pilot_card.get("standard", False):
-            add_error(
-                "not_standard",
-                f"{pilot_card.get('name') or pilot_id} is not legal in Standard.",
-                f"{base_path}.id",
-                index,
-                pilot_id,
-            )
-
-        if faction_valid:
-            card_faction = _normalize_faction(pilot_card.get("faction"))
-            if card_faction != squad_faction:
-                add_error(
-                    "faction_mismatch",
-                    f"{pilot_card.get('name') or pilot_id} is {card_faction}, not {squad_faction}.",
-                    f"{base_path}.faction",
-                    index,
-                    pilot_id,
-                )
-        elif not squad_faction_raw:
-            add_error("faction_required", "Select a faction for the squad.", "faction", index)
-
-        if requested_ship and requested_ship != pilot_card.get("ship"):
-            add_error(
-                "ship_mismatch",
-                f"{pilot_card.get('name') or pilot_id} flies {pilot_card.get('ship')}, not {requested_ship}.",
-                f"{base_path}.ship",
-                index,
-                pilot_id,
-            )
-
-        limit_entries.append({
-            "name_key": _norm_name(pilot_card.get("name") or pilot_id),
-            "name": pilot_card.get("name") or pilot_id,
-            "limited": _as_int(pilot_card.get("limited"), 0),
-            "restricted": _as_int(pilot_card.get("restricted"), 0),
-            "pilot_index": index,
-            "card_id": pilot_id,
-            "is_pilot": True,
-            "card": pilot_card,
-        })
-
-        # Resolve selected upgrades. Standard Loadout pilots carry fixed
-        # upgrades implicitly; canonical codecs strip matching fixed ids, but
-        # tolerate them here as well.
-        raw_pairs = _flatten_pilot_upgrades(raw_pilot.get("upgrades"))
-        fixed_ids = list(pilot_card.get("standard_loadout") or []) if is_standard_loadout else []
-        fixed_set = set(fixed_ids)
-        upgrade_entries: list[tuple[str, str, dict[str, Any] | None, bool]] = []
-        for slot_key, uid in raw_pairs:
-            if is_standard_loadout and uid in fixed_set:
-                continue
-            upgrade_entries.append((slot_key, uid, upgrades_catalog.get(uid), False))
-
-        resolved_cards: list[dict[str, Any]] = []
-        fixed_cards: list[dict[str, Any]] = []
-        for uid in fixed_ids:
-            card = upgrades_catalog.get(uid)
-            if not card:
-                continue
-            fixed_cards.append(card)
-            pilot_result["upgrades"].append({
-                "id": uid,
-                "slot": _slot_for_upgrade(card),
-                "name": card.get("name") or uid,
-                "type": card.get("type") or "",
-                "cost": 0,
-                "fixed": True,
-                "image": card.get("image") or "",
-                "limited": _as_int(card.get("limited"), 0),
-                "restricted": _as_int(card.get("restricted"), 0),
-            })
-            limit_entries.append({
-                "name_key": _norm_name(card.get("name") or uid),
-                "name": card.get("name") or uid,
-                "limited": _as_int(card.get("limited"), 0),
-                "restricted": _as_int(card.get("restricted"), 0),
-                "pilot_index": index,
-                "card_id": uid,
-                "is_pilot": False,
-                "card": card,
-            })
-
-        # Selected (non-fixed) upgrades
-        selected_cards: list[dict[str, Any]] = []
-        selected_upgrade_ids: list[str] = []
-        selected_cards_with_slot: list[tuple[dict[str, Any], str, str]] = []
-        loadout_spent = 0
-
-        for up_index, (slot_key, uid, card, _) in enumerate(upgrade_entries):
-            up_path = f"{base_path}.upgrades[{up_index}]"
-            if not card:
-                add_error(
-                    "unknown_upgrade",
-                    f"Unknown upgrade: {uid}",
-                    up_path,
-                    index,
-                    uid,
-                )
-                continue
-            if not card.get("standard", False):
-                add_error(
-                    "not_standard",
-                    f"{card.get('name') or uid} is not legal in Standard.",
-                    up_path,
-                    index,
-                    uid,
-                )
-            if card.get("standard_loadout_only", False):
-                add_error(
-                    "standard_loadout_only",
-                    f"{card.get('name') or uid} is only available as part of a Standard Loadout.",
-                    up_path,
-                    index,
-                    uid,
-                )
-            if is_standard_loadout:
-                add_error(
-                    "standard_loadout",
-                    "Standard Loadout pilots cannot equip additional upgrades.",
-                    up_path,
-                    index,
-                    uid,
-                )
-                continue
-
-            cost = _as_int(card.get("cost"), 0)
-            loadout_spent += cost
-            selected_cards.append(card)
-            selected_upgrade_ids.append(uid)
-            selected_cards_with_slot.append((card, uid, slot_key))
-            pilot_result["upgrades"].append({
-                "id": uid,
-                "slot": slot_xws_key_for_upgrade(card, slot_key),
-                "name": card.get("name") or uid,
-                "type": card.get("type") or "",
-                "cost": cost,
-                "fixed": False,
-                "image": card.get("image") or "",
-                "limited": _as_int(card.get("limited"), 0),
-                "restricted": _as_int(card.get("restricted"), 0),
-            })
-            limit_entries.append({
-                "name_key": _norm_name(card.get("name") or uid),
-                "name": card.get("name") or uid,
-                "limited": _as_int(card.get("limited"), 0),
-                "restricted": _as_int(card.get("restricted"), 0),
-                "pilot_index": index,
-                "card_id": uid,
-                "is_pilot": False,
-                "card": card,
-            })
-
-        # Per-ship duplicate upgrade name rule.
-        name_counts: dict[str, int] = defaultdict(int)
-        for card in fixed_cards + selected_cards:
-            name_counts[_norm_name(card.get("name"))] += 1
-        for name_key, count in name_counts.items():
-            if count > 1:
-                card_name = next(
-                    (c.get("name") or c.get("xws") for c in fixed_cards + selected_cards if _norm_name(c.get("name")) == name_key),
-                    name_key,
-                )
-                add_error(
-                    "duplicate_upgrade",
-                    f"A ship cannot equip more than one copy of {card_name}.",
-                    f"{base_path}.upgrades",
-                    index,
-                )
-
-        # Slot requirements + slot grants for non-standard-loadout pilots.
-        if not is_standard_loadout:
-            base_slots = [canonical_slot(s) for s in (pilot_card.get("slots") or []) if s]
-            available = Counter(base_slots)
-            for card in selected_cards:
-                for grant_slot, amount in _slot_grants(card):
-                    available[grant_slot] += amount
-            negative = [slot for slot, count in available.items() if count < 0]
-            if negative:
-                add_error(
-                    "slot_capacity",
-                    f"Upgrade slot grants leave negative slots on {pilot_card.get('name') or pilot_id}: {', '.join(sorted(negative))}.",
-                    f"{base_path}.upgrades",
-                    index,
-                )
-                for slot in negative:
-                    available[slot] = 0
-
-            option_lists: list[list[list[str]]] = []
-            any_individual_failure = False
-            for card in selected_cards:
-                options = _upgrade_options(card)
-                if not options:
-                    continue
-                option_lists.append(options)
-                if not any(_slot_options_fit(opt, available) for opt in options):
-                    any_individual_failure = True
-                    required = min(options, key=len)
-                    required_label = " + ".join(required)
-                    add_error(
-                        "slot_requirement",
-                        f"{card.get('name') or card.get('xws')} requires {required_label} slot(s).",
-                        f"{base_path}.upgrades",
-                        index,
-                        card.get("xws") or card.get("id"),
-                    )
-            if option_lists and not any_individual_failure:
-                if not _allocate_slots(option_lists, available):
-                    add_error(
-                        "slot_allocation",
-                        f"Equipped upgrades on {pilot_card.get('name') or pilot_id} require overlapping slots.",
-                        f"{base_path}.upgrades",
-                        index,
-                    )
-
-            # Upgrade restrictions (faction/ship/size/keywords/action/etc.)
-            for sel_index, (card, uid, _slot_key) in enumerate(selected_cards_with_slot):
-                other_cards = fixed_cards + selected_cards[:sel_index] + selected_cards[sel_index + 1:]
-                ctx = _PilotContext(pilot=pilot_card, other_cards=other_cards)
-                if not _upgrade_restrictions_match(card, ctx):
-                    failures = upgrade_requirement_failures(
-                        card,
-                        ctx,
-                        ship_names=ship_names,
-                        faction_names=faction_names,
-                    )
-                    detail = ", ".join(failures)
-                    suffix = f" ({detail})" if detail else ""
-                    add_error(
-                        "upgrade_restriction",
-                        f"{card.get('name') or uid} cannot be equipped on {pilot_card.get('name') or pilot_id}{suffix}.",
-                        f"{base_path}.upgrades[{sel_index}]",
-                        index,
-                        uid,
-                        failures,
-                    )
-
-        pilot_result["loadout_spent"] = loadout_spent
-        pilot_result["loadout_remaining"] = pilot_result["loadout_cap"] - loadout_spent
-        if not is_standard_loadout and loadout_spent > pilot_result["loadout_cap"]:
-            add_error(
-                "loadout_exceeded",
-                (
-                    f"{pilot_card.get('name') or pilot_id} spends {loadout_spent} loadout "
-                    f"(cap {pilot_result['loadout_cap']})."
-                ),
-                f"{base_path}.loadout",
-                index,
-                pilot_id,
-            )
-
-        # Save standardized info for cross-pilot check below.
-        pilot_result["_standardized_upgrade_ids"] = set(selected_upgrade_ids)
-        pilot_result["_standardized_cards"] = [
-            (uid, card)
-            for card, uid, _slot_key in selected_cards_with_slot
-            if _has_standardized_restriction(card)
-        ]
-        pilot_result["_is_standard_loadout"] = is_standard_loadout
-        pilot_result["_pilot_card"] = pilot_card
 
     ship_count = len(raw_pilots)
 
@@ -986,58 +1148,7 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
             )
         # Missing faction already reported per pilot above.
 
-    # Limited (by name, across pilots and upgrades) and Restricted List caps.
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for entry in limit_entries:
-        grouped[entry["name_key"]].append(entry)
-
-    for name_key, group in grouped.items():
-        display_name = group[0]["name"]
-        limited_caps = [e["limited"] for e in group if e["limited"] > 0]
-        if limited_caps:
-            cap = min(limited_caps)
-            if len(group) > cap:
-                excess = group[cap]
-                add_error(
-                    "limited",
-                    f"Limited {cap}: {display_name} can be included at most {cap} time(s) in a squad ({len(group)} included).",
-                    "squad",
-                    excess.get("pilot_index"),
-                    excess.get("card_id"),
-                )
-        restricted_caps = [e["restricted"] for e in group if e["restricted"] > 0]
-        if restricted_caps:
-            cap = min(restricted_caps)
-            if len(group) > cap:
-                excess = group[cap]
-                add_error(
-                    "restricted",
-                    f"Restricted {cap}: {display_name} can be included at most {cap} time(s) in a squad ({len(group)} included).",
-                    "squad",
-                    excess.get("pilot_index"),
-                    excess.get("card_id"),
-                )
-
-    # Solitary: max one card of the same upgrade type with the solitary rule.
-    solitary_by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for entry in limit_entries:
-        if entry.get("is_pilot"):
-            continue
-        card = entry.get("card") or {}
-        if _card_is_solitary(card):
-            upgrade_type = slot_lookup_key(card.get("type") or (card.get("slots") or [""])[0])
-            solitary_by_type[upgrade_type].append(entry)
-    for upgrade_type, entries in solitary_by_type.items():
-        if len(entries) > 1:
-            excess = entries[1]
-            label = entries[0]["card"].get("type") or upgrade_type
-            add_error(
-                "solitary",
-                f"Solitary: a squad can include only one {label} upgrade with the Solitary restriction.",
-                "squad",
-                excess.get("pilot_index"),
-                excess.get("card_id"),
-            )
+    _apply_limited_restricted_solitary(limit_entries, add_error)
 
     # Standardized: if a non-standard-loadout ship equips a standardized
     # upgrade, every other ship of the same type with the referenced ship
@@ -1122,6 +1233,75 @@ def validate_squad(squad: dict[str, Any], catalog: dict[str, Any]) -> dict[str, 
         "warnings": warnings,
     }
 
+
+def validate_pilot_loadout(
+    pilot: str | dict[str, Any],
+    upgrades: Any,
+    catalog: dict[str, Any],
+    *,
+    faction: str | None = None,
+) -> dict[str, Any]:
+    """Validate a single pilot's upgrades against current catalog rules.
+
+    Skips squad-level rules (ship count, points total, obstacles, cross-ship
+    standardized/limited checks) so suggestion engines can validate a loadout
+    fragment in isolation.  Callers that have a surrounding squad should still
+    validate the merged full squad with ``validate_squad``.
+    """
+    pilots_catalog: dict[str, dict[str, Any]] = catalog.get("pilots") or {}
+    upgrades_catalog: dict[str, dict[str, Any]] = catalog.get("upgrades") or {}
+    if isinstance(pilot, dict):
+        pilot_card = pilot
+        pilot_id = str(pilot.get("id") or pilot.get("xws") or "")
+    else:
+        pilot_id = str(pilot or "")
+        pilot_card = pilots_catalog.get(pilot_id)
+
+    squad_faction_raw = str(faction or (pilot_card or {}).get("faction") or "")
+    squad_faction = _normalize_faction(squad_faction_raw)
+    faction_valid = bool(squad_faction_raw) and Faction.from_xws(squad_faction_raw) != Faction.UNKNOWN
+    faction_names = {
+        str(entry.get("xws")): str(entry.get("name") or entry.get("xws") or "")
+        for entry in (catalog.get("factions") or [])
+        if isinstance(entry, dict) and entry.get("xws")
+    }
+    ship_names = {
+        str(key): str(value.get("name") or key)
+        for key, value in (catalog.get("ships") or {}).items()
+        if isinstance(value, dict)
+    }
+    raw_pilot = {
+        "id": pilot_id,
+        "ship": (pilot_card or {}).get("ship") or "",
+        "upgrades": upgrades,
+    }
+    pilot_result, errors, warnings, limit_entries, pilot_points = _validate_pilot_entry(
+        0,
+        raw_pilot,
+        pilots_catalog,
+        upgrades_catalog,
+        faction_valid,
+        squad_faction,
+        squad_faction_raw,
+        faction_names,
+        ship_names,
+    )
+    _apply_limited_restricted_solitary(limit_entries, lambda *args, **kwargs: errors.append(_issue(*args, **kwargs)))
+    for key in list(pilot_result.keys()):
+        if key.startswith("_"):
+            pilot_result.pop(key, None)
+    return {
+        "legal": len(errors) == 0,
+        "pilot_id": pilot_id,
+        "points": pilot_points,
+        "loadout_cap": pilot_result["loadout_cap"],
+        "loadout_spent": pilot_result["loadout_spent"],
+        "loadout_remaining": pilot_result["loadout_remaining"],
+        "slots": pilot_result["slots"],
+        "upgrades": pilot_result["upgrades"],
+        "errors": errors,
+        "warnings": warnings,
+    }
 
 def _slot_for_upgrade(card: dict[str, Any]) -> str:
     options = _upgrade_options(card)
