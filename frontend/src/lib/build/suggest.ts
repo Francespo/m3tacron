@@ -14,10 +14,10 @@ import {
 	slotOptionsFit,
 	slotXwsKeyForUpgrade,
 	upgradeMatchesPilot,
-	upgradeSlotOptions,
+	upgradeSlotOptionsForPilot,
 	validateSquad,
 } from './rules';
-import { slotXwsKey } from './slots';
+import { isWildcardSlot, slotXwsKey } from './slots';
 
 export interface SuggestLoadoutResult {
 	squad: SquadDocument;
@@ -117,7 +117,7 @@ export function suggestPilotLoadout(
 				if (Number(card.cost ?? 0) > remaining) return false;
 				if (options.ownedOnly && !(options.isOwned?.(card.id) ?? false)) return false;
 				if (!upgradeMatchesPilot(card, pilotCard, otherCards)) return false;
-				const slotOptions = upgradeSlotOptions(card);
+				const slotOptions = upgradeSlotOptionsForPilot(card, pilotCard);
 				if (!slotOptions.length) return false;
 				return slotOptions.some((option) => slotOptionsFit(option, available));
 			})
@@ -130,10 +130,13 @@ export function suggestPilotLoadout(
 
 		let picked: { card: CatalogUpgrade; slotKey: string } | null = null;
 		for (const card of candidates) {
-			const optionsList = upgradeSlotOptions(card);
+			const optionsList = upgradeSlotOptionsForPilot(card, pilotCard);
 			const fitting = optionsList.find((option) => slotOptionsFit(option, available)) ?? optionsList[0];
 			if (!fitting?.length) continue;
-			const slotKey = fitting.length > 1 ? slotXwsKey(fitting[0]) : slotXwsKeyForUpgrade(card);
+			const slotKey =
+				fitting.length > 1 && !isWildcardSlot(fitting[0])
+					? slotXwsKey(fitting[0])
+					: slotXwsKeyForUpgrade(card);
 			const nextUpgrades = cloneUpgrades(currentPilot.upgrades);
 			nextUpgrades[slotKey] = [...(nextUpgrades[slotKey] ?? []), card.id];
 			const trialSquad: SquadDocument = {

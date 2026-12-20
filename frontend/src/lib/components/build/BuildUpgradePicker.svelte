@@ -9,7 +9,13 @@
 	import BuildGameText from '$lib/components/build/BuildGameText.svelte';
 	import Toggle from '$lib/components/Toggle.svelte';
 	import { collection } from '$lib/build/collection.svelte';
-	import { canonicalSlot, slotFontClass, slotXwsKey } from '$lib/build/slots';
+	import {
+		canonicalSlot,
+		isWildcardSlot,
+		slotDisplayLabel,
+		slotFontClass,
+		slotXwsKey,
+	} from '$lib/build/slots';
 	import {
 		pilotSlotTiles,
 		slotOptionsFit,
@@ -17,7 +23,7 @@
 		squadNameCounts,
 		upgradeRequirementFailures,
 		upgradeRequirements,
-		upgradeSlotOptions,
+		upgradeSlotOptionsForPilot,
 	} from '$lib/build/rules';
 	import { upgradeArtwork, upgradeEffectText, upgradeSides } from '$lib/build/cards';
 	import type { PilotSlotEntry } from '$lib/build/rules';
@@ -50,6 +56,7 @@
 
 	const localSlotFilter = $derived(overrideSlotFilter ?? slotFilter);
 	const filterSlotCanonical = $derived(localSlotFilter ? canonicalSlot(localSlotFilter) : '');
+	const filterIsWildcard = $derived(isWildcardSlot(localSlotFilter));
 	const oldCard = $derived(replace ? catalog.upgrades?.[replace.uid] ?? null : null);
 
 	const otherEntries = $derived.by(() => {
@@ -99,7 +106,7 @@
 		);
 		const otherReasons: string[] = [];
 
-		const options = upgradeSlotOptions(card);
+		const options = upgradeSlotOptionsForPilot(card, pilotCard);
 		if (!options.length) otherReasons.push('No slots');
 		else if (!options.some((option) => slotOptionsFit(option, remainingSlots))) {
 			otherReasons.push('No free slot');
@@ -143,7 +150,7 @@
 			.filter((card) => {
 				if (!card.standard || card.standard_loadout_only) return false;
 				if (replace && oldCard && card.id === oldCard.id) return false;
-				const options = upgradeSlotOptions(card);
+				const options = upgradeSlotOptionsForPilot(card, pilotCard);
 				if (!options.length) return false;
 				if (collection.ownedOnly && !collection.isOwned('upgrade', card.id)) return false;
 				if (filterSlotCanonical) {
@@ -207,7 +214,7 @@
 	const detailRequirements = $derived(detailCard ? upgradeRequirements(detailCard, catalog) : []);
 	const detailSlotLabel = $derived(
 		detailCard
-			? canonicalSlot(
+			? slotDisplayLabel(
 					localSlotFilter ||
 						detailCard.slot_options?.[0]?.[0] ||
 						detailCard.type ||
@@ -220,8 +227,8 @@
 	);
 
 	function targetSlotKey(card: CatalogUpgrade): string {
-		const options = upgradeSlotOptions(card);
-		if (filterSlotCanonical) {
+		const options = upgradeSlotOptionsForPilot(card, pilotCard);
+		if (filterSlotCanonical && !filterIsWildcard) {
 			const match = options.find((option) =>
 				option.some((slot) => canonicalSlot(slot) === filterSlotCanonical),
 			);
@@ -261,7 +268,7 @@
 						aria-hidden="true"
 					></i>
 					<span class="min-w-0 text-sm font-sans font-bold text-primary break-words">
-						{localSlotFilter ? canonicalSlot(localSlotFilter) : 'All slots'}
+						{localSlotFilter ? slotDisplayLabel(localSlotFilter) : 'All slots'}
 					</span>
 					<span class="min-w-0 text-[11px] font-mono text-secondary/60 break-words">
 						for {pilotCard.name}
@@ -306,7 +313,7 @@
 					class="inline-flex items-center gap-1 rounded border border-white/35 bg-white/10 px-2 py-1 text-[10px] font-mono text-primary hover:bg-white/15"
 					title="Show all slots"
 				>
-					{canonicalSlot(localSlotFilter)}
+					{slotDisplayLabel(localSlotFilter)}
 					<span class="text-secondary/60" aria-hidden="true">×</span>
 				</button>
 			{/if}

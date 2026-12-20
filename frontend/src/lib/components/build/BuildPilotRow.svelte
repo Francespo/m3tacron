@@ -9,7 +9,7 @@
 	import type { PilotSlotEntry } from '$lib/build/rules';
 	import FactionIcon from '$lib/components/FactionIcon.svelte';
 	import StatIcon from '$lib/components/StatIcon.svelte';
-	import { canonicalSlot, slotFontClass } from '$lib/build/slots';
+	import { canonicalSlot, slotDisplayLabel, slotFontClass } from '$lib/build/slots';
 	import { pilotSlotTiles } from '$lib/build/rules';
 	import { pilotImage, upgradeImage } from '$lib/build/cards';
 
@@ -263,8 +263,8 @@
 										class="relative aspect-[523/374] w-full rounded-md border border-dashed flex flex-col items-center justify-center gap-1.5 p-2 transition-colors {slotIsActive(tile.slot)
 											? 'border-white bg-white/[0.08] text-primary shadow-[0_0_0_1px_rgba(255,255,255,0.16)]'
 											: 'border-white/20 bg-white/[0.02] text-secondary hover:text-primary hover:border-white/50 hover:bg-white/[0.04]'}"
-										aria-label={`Add ${tile.slot} upgrade`}
-										title={`Add ${tile.slot} upgrade`}
+										aria-label={`Add ${slotDisplayLabel(tile.slot)} upgrade`}
+										title={`Add ${slotDisplayLabel(tile.slot)} upgrade`}
 									>
 										<span class="absolute right-2 top-1.5 text-xs leading-none text-secondary/50" aria-hidden="true">+</span>
 										<span class="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-white/15 bg-black/50">
@@ -274,7 +274,7 @@
 											></i>
 										</span>
 										<span class="max-w-full text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-center leading-tight break-words">
-											{tile.slot}
+											{slotDisplayLabel(tile.slot)}
 										</span>
 									</button>
 								{/if}

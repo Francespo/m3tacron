@@ -3,6 +3,18 @@
  * XWA data names the bar slot "Payload" while upgrades still use "Device".
  */
 
+export const WILDCARD_HARDPOINT_SLOT = '__wildcard_hardpoint__';
+export const WILDCARD_VERSATILE_SLOT = '__wildcard_versatile__';
+
+export function isWildcardSlot(slot: string | null | undefined): boolean {
+	return slot === WILDCARD_HARDPOINT_SLOT || slot === WILDCARD_VERSATILE_SLOT;
+}
+
+export function slotDisplayLabel(slot: string | null | undefined): string {
+	if (isWildcardSlot(slot)) return 'Hardpoint';
+	return canonicalSlot(slot);
+}
+
 const CANONICAL_SLOTS: Record<string, string> = {
 	astromech: 'Astromech',
 	cannon: 'Cannon',
@@ -79,6 +91,7 @@ export function canonicalSlot(slot: string | null | undefined): string {
 }
 
 export function slotXwsKey(slot: string | null | undefined): string {
+	if (isWildcardSlot(slot)) return 'hardpoint';
 	const canonical = canonicalSlot(slot);
 	const key = SLOT_XWS_KEYS[canonical.toLowerCase()];
 	if (key) return key;
@@ -108,6 +121,7 @@ export function slotIconType(slot: string | null | undefined): string {
 
 /** Direct xwing-miniatures-font CSS class suffix for a slot. */
 export function slotFontClass(slot: string | null | undefined): string {
+	if (isWildcardSlot(slot)) return 'hardpoint';
 	const canonical = canonicalSlot(slot);
 	switch (canonical) {
 		case 'Configuration':

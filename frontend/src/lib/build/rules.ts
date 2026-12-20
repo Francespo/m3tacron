@@ -12,7 +12,13 @@ import type {
 	ValidationIssue,
 	ValidationResult,
 } from './types';
-import { canonicalSlot, slotLookupKey, slotXwsKey } from './slots';
+import {
+	canonicalSlot,
+	slotLookupKey,
+	slotXwsKey,
+	WILDCARD_HARDPOINT_SLOT,
+	WILDCARD_VERSATILE_SLOT,
+} from './slots';
 
 const FORMAT_ID = 'standard_xwa';
 const FALLBACK_BUDGET = 50;
@@ -577,20 +583,89 @@ export function pilotBaseSlots(pilot: CatalogPilot | null | undefined): string[]
 	return (pilot?.slots ?? []).map((s) => canonicalSlot(s)).filter(Boolean);
 }
 
-export function pilotEffectiveSlots(
-	pilot: CatalogPilot,
-	cards: CatalogUpgrade[],
-): Map<string, number> {
+export interface PilotWildcardSpec {
+	slot: string;
+	allowed: Set<string>;
+}
+
+/** Synthetic weapon wildcard slots granted by ship abilities (mirrors backend). */
+export function pilotWildcardSpecs(pilot: CatalogPilot | null | undefined): PilotWildcardSpec[] {
+	if (!pilot) return [];
+	const ability = pilot.ship_ability;
+	const name = normText(typeof ability === 'object' && ability ? ability.name : ability);
+	const text = normText(typeof ability === 'object' && ability ? ability.text : '');
+	const specs: PilotWildcardSpec[] = [];
+	if (name.includes('weapon hardpoint') || text.includes('weapon hardpoint')) {
+		specs.push({
+			slot: WILDCARD_HARDPOINT_SLOT,
+			allowed: new Set(['Cannon', 'Torpedo', 'Missile']),
+		});
+	}
+	if (name.includes('versatile frame') || text.includes('versatile frame')) {
+		specs.push({
+			slot: WILDCARD_VERSATILE_SLOT,
+			allowed: new Set(['Torpedo', 'Missile']),
+		});
+	}
+	return specs;
+}
+
+/** Printed slots + Force capacity (max(printed, force.value)) + ship-ability wildcards. */
+export function pilotAvailableSlots(pilot: CatalogPilot | null | undefined): Map<string, number> {
 	const available = new Map<string, number>();
 	for (const slot of pilotBaseSlots(pilot)) {
 		available.set(slot, (available.get(slot) ?? 0) + 1);
 	}
+	const forceValue = asInt(pilot?.force, 0);
+	const printedForce = available.get('Force Power') ?? 0;
+	if (forceValue > printedForce) available.set('Force Power', forceValue);
+	for (const spec of pilotWildcardSpecs(pilot)) {
+		available.set(spec.slot, (available.get(spec.slot) ?? 0) + 1);
+	}
+	return available;
+}
+
+export function pilotEffectiveSlots(
+	pilot: CatalogPilot,
+	cards: CatalogUpgrade[],
+): Map<string, number> {
+	const available = pilotAvailableSlots(pilot);
 	for (const card of cards) {
 		for (const [slot, amount] of upgradeSlotGrants(card)) {
 			available.set(slot, (available.get(slot) ?? 0) + amount);
 		}
 	}
 	return available;
+}
+
+/** Upgrade slot options expanded with the pilot's synthetic weapon wildcards. */
+export function upgradeSlotOptionsForPilot(
+	card: CatalogUpgrade | null | undefined,
+	pilot: CatalogPilot | null | undefined,
+): string[][] {
+	const options = upgradeSlotOptions(card);
+	const specs = pilotWildcardSpecs(pilot);
+	if (!specs.length) return options;
+	const expanded: string[][] = [];
+	const seen = new Set<string>();
+	const add = (option: string[]) => {
+		const key = [...option].sort().join('|');
+		if (seen.has(key)) return;
+		seen.add(key);
+		expanded.push(option);
+	};
+	for (const option of options) {
+		add([...option]);
+		for (const spec of specs) {
+			for (let index = 0; index < option.length; index++) {
+				if (!spec.allowed.has(canonicalSlot(option[index]))) continue;
+				const replacement = [...option];
+				replacement[index] = spec.slot;
+				add(replacement);
+			}
+		}
+	}
+	return expanded;
 }
 
 export interface PilotSlotEntry {
@@ -626,6 +701,10 @@ export function pilotSlotTiles(
 	if (!pilotCard || pilotCard.is_standard_loadout) return [];
 
 	const slotPool = pilotBaseSlots(pilotCard);
+	const forceValue = asInt(pilotCard.force, 0);
+	const printedForce = slotPool.filter((slot) => slot === 'Force Power').length;
+	for (let i = printedForce; i < forceValue; i++) slotPool.push('Force Power');
+	for (const spec of pilotWildcardSpecs(pilotCard)) slotPool.push(spec.slot);
 	for (const entry of entries) {
 		for (const [slot, amount] of upgradeSlotGrants(entry.card)) {
 			if (amount > 0) {
@@ -640,7 +719,7 @@ export function pilotSlotTiles(
 	}
 
 	const entryOptions = entries.map((entry) => {
-		const options = upgradeSlotOptions(entry.card);
+		const options = upgradeSlotOptionsForPilot(entry.card, pilotCard);
 		return options.length ? options : [[]];
 	});
 	const order = entries
@@ -1046,7 +1125,7 @@ export function validateSquad(squad: SquadDocument, catalog: BuildCatalog): Vali
 			const optionLists: string[][][] = [];
 			let anyIndividualFailure = false;
 			for (const card of selectedCards) {
-				const options = upgradeSlotOptions(card);
+				const options = upgradeSlotOptionsForPilot(card, pilotCard);
 				if (!options.length) continue;
 				optionLists.push(options);
 				if (!options.some((option) => slotOptionsFit(option, available))) {
