@@ -11,6 +11,7 @@
 	import BuildExportModal from '$lib/components/build/BuildExportModal.svelte';
 	import BuildObstacles from '$lib/components/build/BuildObstacles.svelte';
 	import BuildGameText from '$lib/components/build/BuildGameText.svelte';
+	import BuildRecommenderPanel from '$lib/components/build/recommender/BuildRecommenderPanel.svelte';
 	import { collection } from '$lib/build/collection.svelte';
 	import { validateSquad } from '$lib/build/rules';
 	import { slotFontClass } from '$lib/build/slots';
@@ -26,7 +27,6 @@
 	import { formatSquadText, toXws } from '$lib/build/codec';
 	import { buildYasbUrl, INFINITE_ARENAS_PRINTER_URL } from '$lib/build/yasb';
 	import { writeClipboard } from '$lib/build/clipboard';
-	import { suggestPilotLoadout } from '$lib/build/suggest';
 	import { pilotArtwork, pilotEffectText, pilotImage } from '$lib/build/cards';
 
 	let { data }: { data: any } = $props();
@@ -84,6 +84,7 @@
 	let exportTab = $state<'share' | 'import'>('share');
 	let showObstacles = $state(false);
 	let inspector = $state<InspectorState | null>(null);
+	let recommenderPanel = $state<'loadouts' | 'lists' | 'complete' | null>(null);
 	let selectedPilotIndex = $state(0);
 	let isDesktop = $state(true);
 	let mainEl: HTMLElement | null = $state(null);
@@ -192,6 +193,7 @@
 	function openExport(tab: 'share' | 'import') {
 		exportTab = tab;
 		showExport = true;
+		recommenderPanel = null;
 	}
 
 	function scrollMainTop() {
@@ -208,15 +210,18 @@
 	}
 
 	function openAddPilot() {
+		recommenderPanel = null;
 		inspector = { kind: 'pilot', mode: 'add' };
 	}
 
 	function openSwapPilot(index: number) {
+		recommenderPanel = null;
 		selectedPilotIndex = index;
 		inspector = { kind: 'pilot', mode: 'replace', replaceIndex: index };
 	}
 
 	function openUpgradePicker(request: PickerRequest) {
+		recommenderPanel = null;
 		selectedPilotIndex = request.pilotIndex;
 		inspector = {
 			kind: 'upgrade',
@@ -224,6 +229,12 @@
 			slotFilter: request.slotFilter,
 			replace: request.replace,
 		};
+	}
+
+	function openRecommender(tab: 'loadouts' | 'lists' | 'complete', pilotIndex?: number) {
+		if (pilotIndex !== undefined) selectedPilotIndex = pilotIndex;
+		inspector = null;
+		recommenderPanel = tab;
 	}
 
 	function selectPilot(index: number) {
@@ -360,14 +371,83 @@
 
 	function handleSuggestLoadout(index: number) {
 		if (!catalog) return;
-		const result = suggestPilotLoadout(squad, catalog, index, {
-			ownedOnly: collection.ownedOnly,
-			isOwned: (id) => collection.isOwned('upgrade', id),
-		});
-		squad = result.squad;
 		selectedPilotIndex = index;
 		inspector = null;
-		notice = result.message;
+		recommenderPanel = 'loadouts';
+	}
+
+	function applyLoadoutProposal(
+		pilotIndex: number,
+		upgrades: Record<string, string[]>,
+		successMessage?: string,
+	): { ok: boolean; message: string } {
+		if (!catalog) return { ok: false, message: 'Catalog is unavailable.' };
+		const pilot = squad.pilots[pilotIndex];
+		if (!pilot) return { ok: false, message: 'Select a ship first.' };
+		const pilotCard = catalog.pilots?.[pilot.id];
+		if (!pilotCard) return { ok: false, message: 'Unknown pilot.' };
+		const clonedUpgrades = Object.fromEntries(
+			Object.entries(upgrades ?? {}).map(([slot, items]) => [slot, [...items]]),
+		);
+		const trial: SquadDocument = {
+			...squad,
+			pilots: squad.pilots.map((entry, idx) =>
+				idx === pilotIndex ? { ...entry, upgrades: clonedUpgrades } : entry,
+			),
+		};
+		const errorKey = (issue: { code: string; path?: string; pilot_index?: number | null; card_id?: string | null }) =>
+			`${issue.code}|${issue.path ?? ''}|${issue.pilot_index ?? ''}|${issue.card_id ?? ''}`;
+		const baselineKeys = new Set(validateSquad(squad, catalog).errors.map(errorKey));
+		const trialValidation = validateSquad(trial, catalog);
+		const pilotErrors = trialValidation.pilots?.[pilotIndex]?.errors ?? [];
+		if (pilotErrors.length > 0) {
+			return { ok: false, message: `Could not apply loadout: ${pilotErrors[0].message}` };
+		}
+		const newError = trialValidation.errors.find((issue) => !baselineKeys.has(errorKey(issue)));
+		if (newError) {
+			return { ok: false, message: `Could not apply loadout: ${newError.message}` };
+		}
+		squad = trial;
+		selectedPilotIndex = pilotIndex;
+		inspector = null;
+		notice = successMessage || `Applied loadout to ${pilotCard.name}.`;
+		return { ok: true, message: notice };
+	}
+
+	function useReadyList(doc: SquadDocument): { ok: boolean; message: string } {
+		if (!catalog) return { ok: false, message: 'Catalog is unavailable.' };
+		const validation = validateSquad(doc, catalog);
+		if (!validation.legal) {
+			return {
+				ok: false,
+				message: `This list is not legal under current points: ${validation.errors[0]?.message ?? 'validation failed'}`,
+			};
+		}
+		squad = cloneInitial(doc);
+		inspector = null;
+		selectedPilotIndex = 0;
+		recommenderPanel = null;
+		notice = 'Loaded ready list.';
+		scrollMainTop();
+		return { ok: true, message: notice };
+	}
+
+	function applyCompletion(doc: SquadDocument): { ok: boolean; message: string } {
+		if (!catalog) return { ok: false, message: 'Catalog is unavailable.' };
+		const validation = validateSquad(doc, catalog);
+		if (!validation.legal) {
+			return {
+				ok: false,
+				message: `Completion is not legal under current points: ${validation.errors[0]?.message ?? 'validation failed'}`,
+			};
+		}
+		squad = cloneInitial(doc);
+		inspector = null;
+		selectedPilotIndex = 0;
+		recommenderPanel = null;
+		notice = 'Applied completion to the squad.';
+		scrollMainTop();
+		return { ok: true, message: notice };
 	}
 
 	function changeFaction(event: Event) {
@@ -386,6 +466,7 @@
 		}
 		squad = { ...squad, faction: next, pilots: [] };
 		inspector = null;
+		recommenderPanel = null;
 		selectedPilotIndex = 0;
 		scrollMainTop();
 	}
@@ -399,6 +480,7 @@
 		if (!confirmed) return;
 		squad = { ...squad, pilots: [] };
 		inspector = null;
+		recommenderPanel = null;
 		selectedPilotIndex = 0;
 		scrollMainTop();
 	}
@@ -420,6 +502,7 @@
 	function handleImport(doc: SquadDocument) {
 		squad = cloneInitial(doc);
 		inspector = null;
+		recommenderPanel = null;
 		selectedPilotIndex = 0;
 		notice = '';
 		scrollMainTop();
@@ -534,6 +617,20 @@
 						</div>
 					</div>
 					<div class="hidden sm:flex items-center gap-1.5 shrink-0 pt-0.5">
+						<button
+							type="button"
+							onclick={() => openRecommender('lists')}
+							class="px-2.5 py-1.5 rounded-md border border-border-dark bg-white/[0.03] text-[11px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+						>
+							Ready lists
+						</button>
+						<button
+							type="button"
+							onclick={() => openRecommender('complete')}
+							class="px-2.5 py-1.5 rounded-md border border-border-dark bg-white/[0.03] text-[11px] font-mono text-primary hover:bg-white/[0.08] hover:border-white/35 transition-colors"
+						>
+							Complete
+						</button>
 						<button
 							type="button"
 							onclick={() => openExport('import')}
@@ -841,7 +938,24 @@
 				<!-- Desktop inspector / card picker -->
 				<aside class="hidden lg:flex flex-col min-h-0 h-full rounded-lg border border-border-dark bg-terminal-panel/60 overflow-hidden">
 					{#if isDesktop}
-						{#if inspector?.kind === 'upgrade' && catalog && validation}
+						{#if recommenderPanel && catalog}
+							<BuildRecommenderPanel
+								{catalog}
+								{squad}
+								{selectedPilotIndex}
+								activeTab={recommenderPanel}
+								onTabChange={(tab) => (recommenderPanel = tab)}
+								onSelectPilot={(index) => {
+									selectedPilotIndex = index;
+									inspector = null;
+									scrollPilotIntoView(index);
+								}}
+								onApplyLoadout={applyLoadoutProposal}
+								onUseList={useReadyList}
+								onApplyCompletion={applyCompletion}
+								onClose={() => (recommenderPanel = null)}
+							/>
+						{:else if inspector?.kind === 'upgrade' && catalog && validation}
 							{@const pilot = squad.pilots[inspector.pilotIndex]}
 							{@const pilotCard = pilot ? catalog.pilots?.[pilot.id] : null}
 							{#if pilot && pilotCard}
@@ -1044,15 +1158,22 @@
 			</div>
 			<button
 				type="button"
+				onclick={() => openRecommender('lists')}
+				class="shrink-0 px-2.5 py-2 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary"
+			>
+				Suggest
+			</button>
+			<button
+				type="button"
 				onclick={openAddPilot}
-				class="shrink-0 px-3 py-2 rounded-md border border-white/45 bg-white/5 text-xs font-mono font-bold text-primary"
+				class="shrink-0 px-2.5 py-2 rounded-md border border-white/45 bg-white/5 text-xs font-mono font-bold text-primary"
 			>
 				+ Add
 			</button>
 			<button
 				type="button"
 				onclick={() => openExport('share')}
-				class="shrink-0 px-3 py-2 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary"
+				class="shrink-0 px-2.5 py-2 rounded-md border border-border-dark text-xs font-mono text-secondary hover:text-primary"
 			>
 				Share
 			</button>
@@ -1107,6 +1228,46 @@
 								/>
 							{/key}
 						{/if}
+					</div>
+				</div>
+			</div>
+		{/if}
+
+		<!-- Mobile recommender bottom sheet -->
+		{#if !isDesktop && recommenderPanel && catalog}
+			<div
+				class="fixed inset-0 z-[120] lg:hidden bg-black/75 backdrop-blur-sm flex items-end"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Recommender suggestions"
+			>
+				<button
+					type="button"
+					class="absolute inset-0 cursor-default"
+					aria-label="Close bottom sheet"
+					onclick={() => (recommenderPanel = null)}
+				></button>
+				<div class="relative z-10 w-full h-[86vh] max-h-[90vh] bg-terminal-panel border-t border-white/15 rounded-t-2xl overflow-hidden shadow-2xl flex flex-col">
+					<div class="shrink-0 flex justify-center pt-2 pb-1">
+						<span class="w-9 h-1 rounded-full bg-white/25" aria-hidden="true"></span>
+					</div>
+					<div class="flex-1 min-h-0 overflow-hidden">
+						<BuildRecommenderPanel
+							{catalog}
+							{squad}
+							{selectedPilotIndex}
+							activeTab={recommenderPanel}
+							onTabChange={(tab) => (recommenderPanel = tab)}
+							onSelectPilot={(index) => {
+								selectedPilotIndex = index;
+								inspector = null;
+								scrollPilotIntoView(index);
+							}}
+							onApplyLoadout={applyLoadoutProposal}
+							onUseList={useReadyList}
+							onApplyCompletion={applyCompletion}
+							onClose={() => (recommenderPanel = null)}
+						/>
 					</div>
 				</div>
 			</div>
