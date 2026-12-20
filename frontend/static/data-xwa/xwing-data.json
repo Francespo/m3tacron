@@ -5412,6 +5412,7 @@
       "loadout": 13,
       "ship": "btls8kwing",
       "faction": "rebelalliance",
+      "ability": "While you perform a [Missile] or [Torpedo] attack, you must treat the [Front Arc] requirement as [Single Turret Arc] for that attack.",
       "standard": false,
       "extended": true,
       "epic": true,
@@ -5426,6 +5427,7 @@
       "loadout": 14,
       "ship": "btls8kwing",
       "faction": "rebelalliance",
+      "ability": "Before you would perform a [SLAM] action, if you have not dropped or launched a device this round, you may drop 1 bomb.",
       "standard": false,
       "extended": true,
       "epic": true,
@@ -9244,6 +9246,11 @@
       "loadout": 14,
       "ship": "omicronclassattackshuttle",
       "faction": "scumandvillainy",
+      "ability": "After you reveal a speed 3 turn ([Turn Left] or [Turn Right]) maneuver, you may spend 2 [Charge] and gain 1 deplete token to perform it as a white Tallon Roll ([Tallon Roll Left] or [Tallon Roll Right]) in the same direction.",
+      "shipAbility": {
+        "name": "Powered Up",
+        "text": "While you defend, if you are shielded, you may roll 1 additional defense die."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -12753,6 +12760,11 @@
       "loadout": 26,
       "ship": "tierbheavy",
       "faction": "galacticempire",
+      "ability": "After you fully execute a maneuver or perform a [Barrel Roll] action, if you are at range 0-1 of an obstacle, you may spend 1 [Charge] to perform an action.",
+      "shipAbility": {
+        "name": "Rotating Cannons",
+        "text": "You can rotate your [Single Turret Arc] indicator only to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -13515,6 +13527,11 @@
       "loadout": 6,
       "ship": "resistanceracer",
       "faction": "resistance",
+      "ability": "After you fully execute a maneuver, if there is an enemy ship at range 1, you may remove a disarm token.",
+      "shipAbility": {
+        "name": "Stunt Flyer",
+        "text": "After you reveal a turn [[Turn Left] or [Turn Right]] maneuver, you may spend 2 [Charge] to perform that maneuver as a sideslip."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -13529,6 +13546,11 @@
       "loadout": 10,
       "ship": "resistanceracer",
       "faction": "resistance",
+      "ability": "At the start of the Engagement Phase, if you are stressed, you may spend 1 [Charge]. If you do, you may remove 1 stress token to perform a [Barrel Roll] action.",
+      "shipAbility": {
+        "name": "Vectored Thrusters",
+        "text": "After you perform an action, you may perform a red [Boost] action."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -13543,6 +13565,11 @@
       "loadout": 10,
       "ship": "resistanceracer",
       "faction": "resistance",
+      "ability": "While you defend or perform a primary attack, if the attack range is 0-1 and the enemy ship is in your [Front Arc], you may add an [Evade] or [Hit] result.",
+      "shipAbility": {
+        "name": "Modified Ailerons",
+        "text": "Before you reveal your dial, if you are not stressed, you may boost or barrel roll."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -13557,6 +13584,11 @@
       "loadout": 24,
       "ship": "resistanceracer",
       "faction": "resistance",
+      "ability": "After you perform a [Boost] or [Barrel Roll] action, you must spend 1 [Charge], if able. During the Engagement Phase, if your [Charge] is active, treat your initiative value as 3.",
+      "shipAbility": {
+        "name": "Made for Applause",
+        "text": "After you fully execute a blue maneuver, you may perform a [Boost] action. After you fully execute a white maneuver, you may perform a [Barrel Roll] action."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -13571,6 +13603,11 @@
       "loadout": 8,
       "ship": "resistanceracer",
       "faction": "resistance",
+      "ability": "While you defend or perform a primary attack, if the speed of your revealed maneuver is 3-4, you may roll 1 additional die.",
+      "shipAbility": {
+        "name": "Made for Speed",
+        "text": "After you perform a [SLAM] action, if you fully executed the maneuver, you may perform a red [Boost] or red [Barrel Roll] action."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -15257,6 +15294,11 @@
       "loadout": 21,
       "ship": "firstordertierbheavy",
       "faction": "firstorder",
+      "ability": "During the System Phase, you may spend 3 [Charge]. While all your [Charge] are inactive, ships at range 0-1 of you cannot be coordinated or gain jam tokens, and ships may not acquire new locks on them.",
+      "shipAbility": {
+        "name": "Automated Cannons",
+        "text": "After you perform an action, you may perform a red [Rotate Arc] action. You can only rotate your [Single Turret Arc] to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -15271,6 +15313,10 @@
       "loadout": 10,
       "ship": "firstordertierbheavy",
       "faction": "firstorder",
+      "shipAbility": {
+        "name": "Automated Cannons",
+        "text": "After you perform an action, you may perform a red [Rotate Arc] action. You can only rotate your [Single Turret Arc] to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -15285,6 +15331,11 @@
       "loadout": 11,
       "ship": "firstordertierbheavy",
       "faction": "firstorder",
+      "ability": "Before you engage, you may spend 1 reinforce token. If you do, you may perform an action from your action bar.",
+      "shipAbility": {
+        "name": "Automated Cannons",
+        "text": "After you perform an action, you may perform a red [Rotate Arc] action. You can only rotate your [Single Turret Arc] to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -15299,6 +15350,11 @@
       "loadout": 18,
       "ship": "firstordertierbheavy",
       "faction": "firstorder",
+      "ability": "After an enemy ship overlaps you, you may gain 1 strain token. If you do, that ship gains 1 strain token.",
+      "shipAbility": {
+        "name": "Automated Cannons",
+        "text": "After you perform an action, you may perform a red [Rotate Arc] action. You can only rotate your [Single Turret Arc] to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -15313,6 +15369,11 @@
       "loadout": 18,
       "ship": "firstordertierbheavy",
       "faction": "firstorder",
+      "ability": "After you perform a [Cannon] attack, you may gain 1 ion token to perform a bonus primary attack against the same target.",
+      "shipAbility": {
+        "name": "Automated Cannons",
+        "text": "After you perform an action, you may perform a red [Rotate Arc] action. You can only rotate your [Single Turret Arc] to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -15327,6 +15388,11 @@
       "loadout": 22,
       "ship": "firstordertierbheavy",
       "faction": "firstorder",
+      "ability": "While you peform a [Cannon] attack, you may treat the [Bullseye Arc] requirement as [Single Turret Arc] for that attack. If you do, treat the range requirement as 2.",
+      "shipAbility": {
+        "name": "Automated Cannons",
+        "text": "After you perform an action, you may perform a red [Rotate Arc] action. You can only rotate your [Single Turret Arc] to your [Front Arc] or [Rear Arc]. You must treat the [Front Arc] requirement of your equipped [Cannon] upgrades as [Single Turret Arc]."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -17308,6 +17374,7 @@
       "loadout": 15,
       "ship": "sheathipedeiclassshuttle",
       "faction": "separatistalliance",
+      "ability": "While you defend or perform an attack, if there is a friendly Droid ship at range 0-1 of the defender, that ship may suffer 1 [Hit]. If it does, you may add 1 [Hit] or 1 [Evade] result.",
       "standard": true,
       "extended": true,
       "epic": true,
@@ -17322,6 +17389,11 @@
       "loadout": 9,
       "ship": "sheathipedeiclassshuttle",
       "faction": "separatistalliance",
+      "ability": "Action: Spend 1 [Charge] and gain 1 stress token to choose an obstacle at range 0-3. Place 1 DRK-1 Probe Droid at range 1 of the chosen obstacle, without overlapping any objects.",
+      "shipAbility": {
+        "name": "Network Crash",
+        "text": "After you are destroyed, all friendly ships with Networked Calculations at range 0-2 gain 1 stress token."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -17336,6 +17408,7 @@
       "loadout": 7,
       "ship": "sheathipedeiclassshuttle",
       "faction": "separatistalliance",
+      "ability": "While you defend or perform an attack, if there are 2 or more friendly calculating ships at range 0-1 of you, you may roll 1 additional die. While you defend, if there are no friendly calculating ships in the attack arc, you cannot modify your dice.",
       "standard": true,
       "extended": true,
       "epic": true,
@@ -17350,6 +17423,7 @@
       "loadout": 4,
       "ship": "sheathipedeiclassshuttle",
       "faction": "separatistalliance",
+      "ability": "Setup: After placing forces, choose up to 3 friendly Droid ships. Each chosen Droid ship is equipped with a 'Deadman's Switch' upgrade.",
       "standard": true,
       "extended": true,
       "epic": true,
@@ -17364,6 +17438,7 @@
       "loadout": 9,
       "ship": "sheathipedeiclassshuttle",
       "faction": "separatistalliance",
+      "ability": "At the start of the Engagement Phase, you may choose an enemy ship at range 1-2 in your firing arc. That ship may transfer all its green tokens to you. If you don't gain any green tokens this way, you may coordinate.",
       "standard": true,
       "extended": true,
       "epic": true,
@@ -19526,6 +19601,11 @@
       "loadout": 16,
       "ship": "omicronclassattackshuttle",
       "faction": "galacticrepublic",
+      "ability": "After you fully execute a maneuver, you may spend 3 [Charge]. If you do, you may perform a [Boost] action. While you have at least 1 inactive [Charge], you may ignore range restrictions while acquiring locks.",
+      "shipAbility": {
+        "name": "Powered Up",
+        "text": "While you defend, if you are shielded, you may roll 1 additional defense die."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -19540,6 +19620,11 @@
       "loadout": 16,
       "ship": "omicronclassattackshuttle",
       "faction": "galacticrepublic",
+      "ability": "At the start of the End Phase, if you have no shields, you may spend 2 [Charge]. if you do, gain 1 strain token and recover 1 shield.",
+      "shipAbility": {
+        "name": "Powered Up",
+        "text": "While you defend, if you are shielded, you may roll 1 additional defense die."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -19554,6 +19639,11 @@
       "loadout": 13,
       "ship": "omicronclassattackshuttle",
       "faction": "galacticrepublic",
+      "ability": "While you defend or perform an attack, if the attack range is 1, the attacker may gain 1 strain token to change 1 of their [Hit] results to a [Critical Hit] result.",
+      "shipAbility": {
+        "name": "Powered Up",
+        "text": "While you defend, if you are shielded, you may roll 1 additional defense die."
+      },
       "standard": true,
       "extended": true,
       "epic": true,
@@ -23081,8 +23171,17 @@
       "valid_in_standard": true,
       "sides": [
         {
-          "title": "Power Diverted",
+          "title": "Power Diverted (Turrets)",
           "type": "Configuration",
+          "ability": "While you have exactly 1 disarm token, you can still perform primary attacks at range 1.<br>After you gain a disarm token, you may flip this card.",
+          "slots": [
+            "Configuration"
+          ]
+        },
+        {
+          "title": "Power Diverted (Ordinance)",
+          "type": "Configuration",
+          "ability": "While you have exactly 1 disarm token, you can still perform [Missile] and [Torpedo] attacks against enemies you have locked. If you do, you can only modify your dice by spending your lock.<br>After you gain a disarm token, you may flip this card.",
           "slots": [
             "Configuration"
           ]
@@ -23104,6 +23203,7 @@
         {
           "title": "Defense-Assist MGK-300",
           "type": "Configuration",
+          "ability": "While you defend, during the Neutralize Results step, if you are reinforced and the attacker is in the [Full Front Arc] or [Full Rear Arc] matching your reinforce token, you may change 1 of the attacker's [Critical Hit] results to a [Hit] result.",
           "slots": [
             "Configuration"
           ]
@@ -26957,6 +27057,7 @@
         {
           "title": "Echo",
           "type": "Crew",
+          "ability": "During the System Phase, you may spend 2 [Charge]. At the start of the Engagement Phase, if all your [Charge] are inactive, you may gain 1 strain token to jam an enemy ship at range 1 of you, or an enemy ship at range 1-3 of you that you have locked.",
           "slots": [
             "Crew"
           ]
@@ -26978,6 +27079,7 @@
         {
           "title": "Gonky",
           "type": "Crew",
+          "ability": "After you perform a [Reinforce] action, if you are not shielded, you may spend 2 [Charge] and gain 1 strain token to recover 1 shield.",
           "slots": [
             "Crew"
           ]
@@ -26999,6 +27101,7 @@
         {
           "title": "Hunter",
           "type": "Crew",
+          "ability": "While you perform a [Lock] action, you may gain 1 strain token to ignore range restrictions.",
           "slots": [
             "Crew"
           ]
@@ -27020,6 +27123,7 @@
         {
           "title": "Omega",
           "type": "Crew",
+          "ability": "After you activate, you may spend 2 [Charge] to remove 1 non-lock red token.<br>At the end of the End Phase, you may transfer 1 non-lock red token from a friendly ship at range 1-2 to you. If you do, recover 1 [Charge].",
           "slots": [
             "Crew"
           ]
@@ -27041,6 +27145,7 @@
         {
           "title": "Tech",
           "type": "Crew",
+          "ability": "After you perform a [Reinforce] action, you may gain 1 deplete token to repair a faceup damage card. If you do, and that card has the Ship trait, repair that card again.",
           "slots": [
             "Crew"
           ]
@@ -27062,6 +27167,7 @@
         {
           "title": "Admiral Trench",
           "type": "Crew",
+          "ability": "After a friendly ship at range 0-2 defends, if the attacker was not in the defender's firing arc, you may spend 1 [Charge]. If you do, that friendly ship may perform a [Barrel Roll] or [Boost] action on its action bar.",
           "slots": [
             "Crew",
             "Crew"
@@ -27084,6 +27190,7 @@
         {
           "title": "Nute Gunray",
           "type": "Crew",
+          "ability": "While you defend or perform an attack, you may spend 1 calculate token from a friendly ship at range 0-1 without the Independent Calculations ship ability, to change 1 of your [Focus] results to an [Evade] or [Hit] result. After you defend, if there are no calculating friendly ships in the attacking arc, gain 1 strain token.",
           "slots": [
             "Crew"
           ]
@@ -27105,6 +27212,7 @@
         {
           "title": "Poggle the Lesser",
           "type": "Crew",
+          "ability": "While a friendly Droid or Nantex-class Starfighter performs a primary attack against an enemy in your [Front Arc], if the attacker is not stressed, they may change 1 [Hit] result to a [Critical Hit] result.",
           "slots": [
             "Crew",
             "Crew"
@@ -27127,6 +27235,7 @@
         {
           "title": "Rune Haako",
           "type": "Crew",
+          "ability": "Before you engage, if your revealed maneuver is white or red, you may choose a friendly ship inside your firing arc and transfer any number of their green tokens to you. For each green token transferred, that ship may remove 1 non-lock red token.",
           "slots": [
             "Crew"
           ]
@@ -27148,6 +27257,7 @@
         {
           "title": "Wat Tambor",
           "type": "Crew",
+          "ability": "After a friendly Droid ship at range 1-2 is destroyed, before it is removed, you may spend 1 [Charge]. If you do, that ship may perform a bonus attack.",
           "slots": [
             "Crew"
           ]
@@ -28833,6 +28943,7 @@
         {
           "title": "Crosshair",
           "type": "Gunner",
+          "ability": "While you perform a primary attack against a ship you have locked, you may spend 2 [Charge]. While you perform a primary attack, if all your [Charge] are inactive, before the Neutralize Results step, you may gain 1 strain token to cancel 1 [Evade] result.",
           "slots": [
             "Gunner"
           ]
@@ -28854,6 +28965,7 @@
         {
           "title": "Wrecker",
           "type": "Gunner",
+          "ability": "After an enemy ship at range 0-1 defends, if it spent at least 1 green token and you are not strained, you may gain 1 strain token to assign that ship 1 strain token.",
           "slots": [
             "Gunner"
           ]
@@ -31251,6 +31363,7 @@
         {
           "title": "Heavy Twin Laser Turret",
           "type": "Modification",
+          "ability": "While you perform a primary attack at range 2-3, you may roll 1 additional die. If you do and the attack hits, the defender suffers 1 [Hit] damage, then cancel all dice results; if the attack misses, you may perform the same attack as a bonus attack against the same target.",
           "slots": [
             "Modification"
           ]
@@ -31649,6 +31762,7 @@
         {
           "title": "Sarnath",
           "type": "Tactical Relay",
+          "ability": "After a friendly ship at range 0-3 with [Calculate] on its action bar performs an attack, if the attack missed, you may spend 1 [Charge]. If you do, a friendly ship at range 0-1 of the attacker may gain a calculate token.",
           "slots": [
             "Tactical Relay"
           ]
@@ -36237,6 +36351,7 @@
         {
           "title": "The Marauder",
           "type": "Title",
+          "ability": "You are not considered depleted or strained unless you have 2 or more deplete or strain tokens, respectively. (You still remove 1 deplete and 1 strain token after you execute a blue maneuver).",
           "slots": [
             "Title"
           ]
