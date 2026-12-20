@@ -5,8 +5,11 @@ from typing import Any
 
 from .config import config_to_dict, get_config
 from .legality import get_catalog, points_revision
+from .lists import recommend_lists
 from .loadouts import recommend_loadouts
 from .schemas import (
+    ListsRequest,
+    ListsResponse,
     LoadoutRequest,
     LoadoutResponse,
     RecommenderConfigResponse,
@@ -50,3 +53,7 @@ def get_config_response() -> RecommenderConfigResponse:
 
 def get_loadouts(request: LoadoutRequest) -> LoadoutResponse:
     return recommend_loadouts(request)
+
+
+def get_lists(request: ListsRequest) -> ListsResponse:
+    return recommend_lists(request)

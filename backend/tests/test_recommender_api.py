@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.recommender import lists as lists_mod
 from backend.recommender import loadouts as loadouts_mod
 from backend.recommender import service as service_mod
 from backend.recommender.snapshot import build_snapshot
@@ -19,6 +20,8 @@ def _fixture(monkeypatch):
     snap = build_snapshot(session=session, catalog=catalog, as_of="2026-12-19", data_version="dv1")
     monkeypatch.setattr(loadouts_mod, "get_catalog", lambda: catalog)
     monkeypatch.setattr(loadouts_mod, "get_snapshot", lambda **kwargs: snap)
+    monkeypatch.setattr(lists_mod, "get_catalog", lambda: catalog)
+    monkeypatch.setattr(lists_mod, "get_snapshot", lambda **kwargs: snap)
     monkeypatch.setattr(service_mod, "get_catalog", lambda: catalog)
     return snap, catalog
 
@@ -105,8 +108,7 @@ def test_config_endpoint_and_openapi_paths(monkeypatch):
     schema = client.get("/openapi.json").json()
     assert "/api/recommender/loadouts" in schema["paths"]
     assert "/api/recommender/config" in schema["paths"]
-    # Only loadouts is implemented in this pass.
-    assert "/api/recommender/lists" not in schema["paths"]
+    assert "/api/recommender/lists" in schema["paths"]
     assert "/api/recommender/complete" not in schema["paths"]
 
 
@@ -135,3 +137,31 @@ def test_forward_compatible_request_schemas():
     complete = CompleteRequest(partial_squad_xws={"faction": "rebelalliance", "pilots": []})
     assert complete.max_points == 50
     assert complete.count == 3
+
+
+def test_lists_endpoint_contract_and_errors(monkeypatch):
+    _fixture(monkeypatch)
+    response = client.post("/api/recommender/lists", json={})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["schema_version"] == "m3ta-rec/v1"
+    assert data["points_revision"] == "xwa-50p-2026-10-11"
+    assert data["total"] == 2
+    assert len(data["lists"]) == 2
+    for item in data["lists"]:
+        assert set(item) == {
+            "signature", "faction", "xws", "points", "source", "evidence", "neural_meta",
+        }
+        assert item["xws"]["obstacles"] == ["obs1", "obs2", "obs3"]
+        assert item["neural_meta"] is None
+    bad_faction = client.post("/api/recommender/lists", json={"faction": "nope"})
+    assert bad_faction.status_code == 400
+    assert bad_faction.json()["detail"]["code"] == "invalid_faction"
+    bad_bounds = client.post("/api/recommender/lists", json={"min_points": 50, "max_points": 47})
+    assert bad_bounds.status_code == 422
+    experimental_required = client.post(
+        "/api/recommender/lists",
+        json={"source_filter": "neural_v2"},
+    )
+    assert experimental_required.status_code == 400
+    assert experimental_required.json()["detail"]["code"] == "experimental_required"

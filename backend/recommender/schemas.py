@@ -94,6 +94,7 @@ class ListsRequest(BaseModel):
 
 class ListProposal(BaseModel):
     signature: str
+    faction: str | None = None
     xws: dict[str, Any]
     points: int
     source: Source = "meta_v1"
