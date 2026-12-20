@@ -81,8 +81,18 @@
     "description": "Community continuation of the 2.5 ruleset with objective play and 50-point squad balancing.",
     "official_url": "https://xwing.life",
     "points_url": "https://www.xwing.life/points",
-    "latest_date": "2026-10-11",
+    "latest_date": "2026-12-20",
     "updates": [
+      {
+        "date": "2026-12-20",
+        "version": "50P 2.2",
+        "name": "50P 2.2 Points Update",
+        "description": "Automated points update from xwing-data2 (b52ac519)",
+        "steward": "X-Wing Alliance (XWA)",
+        "highlights": [
+          "Commit b52ac519: data: apply YASB 50P 2.2 points (2026-12-20)"
+        ]
+      },
       {
         "date": "2026-10-11",
         "version": "50P 2.1.1",
