@@ -79,6 +79,7 @@
 	let loadoutLoading = $state(false);
 	let loadoutError = $state('');
 	let loadoutResponse = $state<LoadoutResponse | null>(null);
+	let loadoutResponseKey = $state('');
 	let loadoutApplyError = $state('');
 	let loadoutAbort: AbortController | null = null;
 	let lastLoadoutKey = $state('');
@@ -89,6 +90,7 @@
 		loadoutAbort?.abort();
 		const controller = new AbortController();
 		loadoutAbort = controller;
+		const requestKey = loadoutKey;
 		loadoutLoading = true;
 		loadoutError = '';
 		loadoutApplyError = '';
@@ -114,6 +116,7 @@
 			);
 			if (controller.signal.aborted) return;
 			loadoutResponse = response;
+			loadoutResponseKey = requestKey;
 		} catch (error) {
 			if (isAbortError(error) || controller.signal.aborted) return;
 			// Local greedy fallback when the recommender API is unreachable/errors.
@@ -140,7 +143,10 @@
 
 	async function regenerateLoadout() {
 		if (!currentPilot) return;
-		const signatures = (loadoutResponse?.proposals ?? []).map((proposal) => proposal.signature);
+		const signatures =
+			loadoutResponseKey === loadoutKey
+				? (loadoutResponse?.proposals ?? []).map((proposal) => proposal.signature)
+				: [];
 		recommenderSession.addExcludes(currentPilot.id, signatures);
 		recommenderSession.bumpSeed(currentPilot.id);
 		loadoutResponse = null;
@@ -154,6 +160,7 @@
 
 	function applyLoadoutProposal(proposal: LoadoutProposal) {
 		if (!currentPilot) return;
+		if (loadoutResponseKey !== loadoutKey) return;
 		loadoutApplyError = '';
 		const outcome = onApplyLoadout(selectedPilotIndex, proposal.upgrades);
 		if (outcome.ok) onClose();
@@ -167,6 +174,7 @@
 		if (!pilot || !card || card.is_standard_loadout) {
 			loadoutAbort?.abort();
 			loadoutResponse = null;
+			loadoutResponseKey = '';
 			loadoutError = '';
 			loadoutApplyError = '';
 			lastLoadoutKey = '';
@@ -176,6 +184,7 @@
 		if (!key || key === lastLoadoutKey) return;
 		lastLoadoutKey = key;
 		loadoutResponse = null;
+		loadoutResponseKey = '';
 		void loadLoadout(pilot.id, selectedPilotIndex);
 	});
 
@@ -189,6 +198,7 @@
 	let listMinPoints = $state(47);
 	let listMaxPoints = $state(50);
 	let listItems = $state<ListProposal[]>([]);
+	let listResponseKey = $state('');
 	let listTotal = $state<number | null>(null);
 	let listOffset = $state(0);
 	let listHasMore = $state(false);
@@ -255,12 +265,14 @@
 			includeShips: [...listIncludeShips].sort(),
 		}),
 	);
+	const visibleListItems = $derived(listResponseKey === listFilterKey ? listItems : []);
 
 	async function fetchListsPage(offset: number, append: boolean) {
 		if (listFilterError) return;
 		listAbort?.abort();
 		const controller = new AbortController();
 		listAbort = controller;
+		const requestKey = listFilterKey;
 		listLoading = true;
 		listError = '';
 		listActionError = '';
@@ -296,6 +308,7 @@
 			} else {
 				listItems = incoming;
 			}
+			listResponseKey = requestKey;
 			const total = response.total ?? null;
 			listTotal = total;
 			const newOffset = offset + incoming.length;
@@ -370,6 +383,7 @@
 		if (key === lastListKey) return;
 		lastListKey = key;
 		listItems = [];
+		listResponseKey = '';
 		listTotal = null;
 		listOffset = 0;
 		listHasMore = false;
@@ -382,6 +396,7 @@
 	let completeLoading = $state(false);
 	let completeError = $state('');
 	let completeResponse = $state<CompleteResponse | null>(null);
+	let completeResponseKey = $state('');
 	let completeApplyError = $state('');
 	let completeAbort: AbortController | null = null;
 	let lastCompleteKey = $state('');
@@ -397,6 +412,7 @@
 		completeAbort?.abort();
 		const controller = new AbortController();
 		completeAbort = controller;
+		const requestKey = completeKey;
 		completeLoading = true;
 		completeError = '';
 		completeApplyError = '';
@@ -413,6 +429,7 @@
 			);
 			if (controller.signal.aborted) return;
 			completeResponse = response;
+			completeResponseKey = requestKey;
 		} catch (error) {
 			if (isAbortError(error) || controller.signal.aborted) return;
 			completeError = error instanceof Error ? error.message : 'Could not complete this squad.';
@@ -428,6 +445,7 @@
 	}
 
 	function applyCompletion(proposal: CompletionProposal) {
+		if (completeResponseKey !== completeKey) return;
 		completeApplyError = '';
 		let normalized: SquadDocument;
 		try {
@@ -452,6 +470,7 @@
 			completeAbort?.abort();
 			completeLoading = false;
 			completeResponse = null;
+			completeResponseKey = '';
 			completeError = '';
 			completeApplyError = '';
 			lastCompleteKey = '';
@@ -460,6 +479,8 @@
 		const key = completeKey;
 		if (key === lastCompleteKey) return;
 		lastCompleteKey = key;
+		completeResponse = null;
+		completeResponseKey = '';
 		void loadComplete();
 	});
 
@@ -683,13 +704,13 @@
 						</div>
 					{/if}
 
-					{#if !loadoutLoading && !loadoutError && loadoutResponse && loadoutResponse.proposals.length === 0}
+					{#if !loadoutLoading && !loadoutError && loadoutResponse && loadoutResponseKey === loadoutKey && loadoutResponse.proposals.length === 0}
 						<div class="rounded-lg border border-dashed border-white/15 bg-black/20 px-3 py-6 text-center text-[11px] font-mono text-secondary">
 							No loadouts match the current restrictions.
 						</div>
 					{/if}
 
-					{#if loadoutResponse}
+					{#if loadoutResponse && loadoutResponseKey === loadoutKey}
 						{#each loadoutResponse.proposals as proposal (proposal.signature)}
 							{@const upgrades = proposalUpgrades(proposal)}
 							<div class="rounded-lg border border-border-dark bg-black/25 p-2.5 space-y-2">
@@ -867,13 +888,13 @@
 				</div>
 			{/if}
 
-			{#if !listLoading && !listError && !listFilterError && listItems.length === 0}
+			{#if !listLoading && !listError && !listFilterError && visibleListItems.length === 0}
 				<div class="rounded-lg border border-dashed border-white/15 bg-black/20 px-3 py-6 text-center text-[11px] font-mono text-secondary">
 					No ready lists match these filters.
 				</div>
 			{/if}
 
-			{#each listItems as item (item.signature)}
+			{#each visibleListItems as item (item.signature)}
 				{@const pilots = listPilots(item)}
 				{@const yasb = yasbLinkForXws(item.xws)}
 				{@const faction = proposalFaction(item)}
@@ -946,10 +967,10 @@
 				</div>
 			{/each}
 
-			{#if listItems.length > 0}
+			{#if visibleListItems.length > 0}
 				<div class="flex items-center justify-between gap-2 pt-1">
 					<span class="text-[10px] font-mono text-secondary/70">
-						Showing {listItems.length}{#if listTotal !== null} of {listTotal}{/if}
+						Showing {visibleListItems.length}{#if listTotal !== null} of {listTotal}{/if}
 					</span>
 					{#if listHasMore}
 						<button
@@ -1006,13 +1027,13 @@
 					</div>
 				{/if}
 
-				{#if !completeLoading && !completeError && completeResponse && completeResponse.proposals.length === 0}
+				{#if !completeLoading && !completeError && completeResponse && completeResponseKey === completeKey && completeResponse.proposals.length === 0}
 					<div class="rounded-lg border border-dashed border-white/15 bg-black/20 px-3 py-6 text-center text-[11px] font-mono text-secondary">
 						No completions available for this partial squad.
 					</div>
 				{/if}
 
-				{#if completeResponse}
+				{#if completeResponse && completeResponseKey === completeKey}
 					{#each completeResponse.proposals as proposal (proposal.signature)}
 						{@const pilots = displayPilots(proposal.xws)}
 						{@const yasb = yasbLinkForXws(proposal.xws)}
