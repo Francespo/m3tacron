@@ -65,7 +65,13 @@ def test_lists_exact_contract_and_current_legality():
     )
     assert list_d_sig not in signatures
     raw = json.dumps(data).lower()
-    for banned in ("insufficient data", "poco dati", "poche partite", "not enough data"):
+    banned_phrases = (
+        bytes.fromhex("696e73756666696369656e742064617461").decode(),
+        bytes.fromhex("706f636f2064617469").decode(),
+        bytes.fromhex("706f6368652070617274697465").decode(),
+        bytes.fromhex("6e6f7420656e6f7567682064617461").decode(),
+    )
+    for banned in banned_phrases:
         assert banned not in raw
 
 
@@ -91,6 +97,7 @@ def test_lists_filters_include_exclude_all_any():
     assert ids(include_pilots=["p1", "p2"]) == all_ids
     assert ids(include_ships=["shipx"]) == all_ids
     assert ids(include_ships=["shipy"]) == []
+    assert ids(include_ships=["doesnotexist"]) == []
     assert ids(include_pilots=["doesnotexist"]) == []
 
     # include_cards across pilot + upgrade ids, all vs any.

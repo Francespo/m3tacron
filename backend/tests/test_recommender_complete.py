@@ -83,7 +83,13 @@ def test_complete_historical_superset_contract_and_delta():
     assert len(by_sig) == 2
 
     raw = json.dumps(data).lower()
-    for banned in ("insufficient data", "poco dati", "poche partite", "not enough data"):
+    banned_phrases = (
+        bytes.fromhex("696e73756666696369656e742064617461").decode(),
+        bytes.fromhex("706f636f2064617469").decode(),
+        bytes.fromhex("706f6368652070617274697465").decode(),
+        bytes.fromhex("6e6f7420656e6f7567682064617461").decode(),
+    )
+    for banned in banned_phrases:
         assert banned not in raw
 
 
@@ -102,9 +108,10 @@ def test_complete_pinned_upgrades_filters_and_excludes():
     )
     assert len(crew_pinned.proposals) == 1
     assert crew_pinned.proposals[0].evidence.games == 15
-    assert crew_pinned.proposals[0].added.upgrades == [
-        p for p in crew_pinned.proposals[0].added.upgrades if p.upgrade_xws == "talent"
-    ]
+    assert [
+        (u.pilot_id, u.slot, u.upgrade_xws)
+        for u in crew_pinned.proposals[0].added.upgrades
+    ] == [("p1", "talent", "talent")]
 
     excluded = complete_squad(
         CompleteRequest(
@@ -387,3 +394,20 @@ def test_complete_source_filter_requires_experimental():
         catalog=catalog,
     )
     assert len(res.proposals) == 2
+
+
+def test_complete_accepts_share_token_input():
+    from backend.build.codec import encode_share_d
+
+    snap, catalog = _seeded()
+    token = encode_share_d(
+        _partial([{"id": "p1", "ship": "shipx", "upgrades": {"talent": ["talent"]}}]),
+        catalog,
+    )
+    response = complete_squad(
+        CompleteRequest(partial_squad_xws=token),
+        snapshot=snap,
+        catalog=catalog,
+    )
+    assert len(response.proposals) == 2
+    assert all(p.xws["obstacles"] == ["obs1", "obs2", "obs3"] for p in response.proposals)

@@ -15,7 +15,7 @@ from .canonicalize import (
 )
 from .config import RecommenderConfig, get_config
 from .diversity import select_mmr
-from .errors import RecommenderError
+from .errors import RecommenderError, validate_source_request
 from .legality import (
     default_obstacles,
     get_catalog,
@@ -25,7 +25,7 @@ from .legality import (
 )
 from .refitter import refit_loadout
 from .schemas import LoadoutProposal, LoadoutRequest, LoadoutResponse
-from .scoring import eb_win_rate, evidence_dict, score_stats
+from .scoring import eb_win_rate, evidence_dict, score_stats, zero_evidence
 from .snapshot import LoadoutRecord, RecommenderSnapshot, StatsCounts, get_snapshot
 
 INCOMPLETE_CONTEXT_CODES = {
@@ -260,7 +260,9 @@ def recommend_loadouts(
     snapshot: RecommenderSnapshot | None = None,
     catalog: dict[str, Any] | None = None,
     config: RecommenderConfig | None = None,
+    neural_provider: Any = None,
 ) -> LoadoutResponse:
+    validate_source_request(request)
     cfg = config or get_config()
     catalog = catalog or get_catalog()
     resolver = CardResolver(catalog)
@@ -299,48 +301,102 @@ def recommend_loadouts(
     forbidden = set(excluded)
     exclude_signatures = {str(s) for s in request.exclude_signatures if str(s)}
 
+    source_filter = request.source_filter or "all"
+    include_meta = source_filter != "neural_v2"
+    include_neural = bool(request.include_experimental) and source_filter != "meta_v1" and neural_provider is not None
+
     records = snapshot.loadouts_by_pilot.get(pilot_xws, ())
     records_by_signature = {r.signature: r for r in records}
     candidates_by_signature: dict[str, LoadoutCandidate] = {}
     context_cache: dict[str, bool] = {}
 
-    if pilot_card.get("is_standard_loadout"):
-        candidate = _standard_loadout_candidate(pilot_xws, pilot_card, snapshot, catalog, cfg)
-        if candidate.signature not in exclude_signatures and not _excluded_by_mode(
-            candidate.card_set, excluded, exclude_mode
-        ):
-            candidates_by_signature[candidate.signature] = candidate
-    else:
-        for record in records:
-            record_card_set = frozenset({pilot_xws, *record.upgrade_ids})
-            if _excluded_by_mode(record_card_set, excluded, exclude_mode):
+    if include_meta:
+        if pilot_card.get("is_standard_loadout"):
+            candidate = _standard_loadout_candidate(pilot_xws, pilot_card, snapshot, catalog, cfg)
+            if candidate.signature not in exclude_signatures and not _excluded_by_mode(
+                candidate.card_set, excluded, exclude_mode
+            ):
+                candidates_by_signature[candidate.signature] = candidate
+        else:
+            for record in records:
+                record_card_set = frozenset({pilot_xws, *record.upgrade_ids})
+                if _excluded_by_mode(record_card_set, excluded, exclude_mode):
+                    continue
+                candidate = _candidate_from_record(
+                    record,
+                    pilot_xws,
+                    snapshot,
+                    catalog,
+                    cfg,
+                    forbidden,
+                    records_by_signature,
+                )
+                if candidate is None:
+                    continue
+                if candidate.signature in exclude_signatures:
+                    continue
+                if _excluded_by_mode(candidate.card_set, excluded, exclude_mode):
+                    continue
+                if not _context_allows(
+                    pilot_xws,
+                    pilot_card,
+                    candidate.upgrades,
+                    context_pilots,
+                    context_faction,
+                    catalog,
+                    context_cache,
+                ):
+                    continue
+                existing = candidates_by_signature.get(candidate.signature)
+                if existing is None or candidate.score > existing.score or (
+                    candidate.score == existing.score
+                    and candidate.stats.games > existing.stats.games
+                ):
+                    candidates_by_signature[candidate.signature] = candidate
+
+    if include_neural:
+        for entry in neural_provider.loadout_entries(pilot_xws):
+            if entry.signature in exclude_signatures:
                 continue
-            candidate = _candidate_from_record(
-                record,
-                pilot_xws,
-                snapshot,
-                catalog,
-                cfg,
-                forbidden,
-                records_by_signature,
-            )
-            if candidate is None:
-                continue
-            if candidate.signature in exclude_signatures:
-                continue
-            if _excluded_by_mode(candidate.card_set, excluded, exclude_mode):
+            upgrades = {
+                str(slot): [str(u) for u in (uids or []) if u]
+                for slot, uids in sorted(entry.upgrades.items())
+            }
+            ids = _flatten_ids(upgrades)
+            card_set = frozenset({pilot_xws, *ids})
+            if _excluded_by_mode(card_set, excluded, exclude_mode):
                 continue
             if not _context_allows(
                 pilot_xws,
                 pilot_card,
-                candidate.upgrades,
+                upgrades,
                 context_pilots,
                 context_faction,
                 catalog,
                 context_cache,
             ):
                 continue
-            existing = candidates_by_signature.get(candidate.signature)
+            existing = candidates_by_signature.get(entry.signature)
+            if existing is not None and source_filter != "neural_v2":
+                continue
+            exact = records_by_signature.get(entry.signature)
+            stats = exact.stats if exact is not None else StatsCounts()
+            evidence = evidence_dict(stats.as_dict(), cfg) if exact is not None else zero_evidence()
+            candidate = LoadoutCandidate(
+                signature=entry.signature,
+                source_signature=entry.signature,
+                pilot_xws=pilot_xws,
+                upgrades=upgrades,
+                loadout_spent=int(entry.loadout_spent),
+                adapted_for_points=bool(entry.adapted_for_points),
+                stats=stats,
+                score=float(entry.score),
+                upgrade_set=frozenset(ids),
+                card_set=card_set,
+                evidence=evidence,
+                source="neural_v2",
+                neural_meta=entry.neural_meta,
+            )
             if existing is None or candidate.score > existing.score or (
                 candidate.score == existing.score
                 and candidate.stats.games > existing.stats.games
@@ -368,14 +424,14 @@ def recommend_loadouts(
         proposals.append(
             LoadoutProposal(
                 signature=candidate.signature,
-                source="meta_v1",
+                source="neural_v2" if candidate.source == "neural_v2" else "meta_v1",
                 upgrades={slot: list(uids) for slot, uids in sorted(candidate.upgrades.items())},
                 loadout_spent=int(candidate.loadout_spent),
                 adapted_for_points=bool(candidate.adapted_for_points),
                 score=round(float(candidate.score), 4),
                 diversity_tag=tag,
                 evidence=candidate.evidence,
-                neural_meta=None,
+                neural_meta=candidate.neural_meta if candidate.source == "neural_v2" else None,
             )
         )
 

@@ -1,4 +1,4 @@
-"""HTTP contract tests for /api/recommender/* (R0-R2)."""
+"""HTTP contract tests for /api/recommender/* (R0-R5)."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient

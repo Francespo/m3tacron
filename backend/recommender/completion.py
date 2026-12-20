@@ -766,12 +766,22 @@ def _neural_completion_candidates(
     out: list[_MetaCandidate] = []
     for entry in provider.completion_entries(catalog, snapshot):
         full_pilots = _full_pilots_from_record(entry)
-        if not (46 <= int(entry.points) <= int(request.max_points)):
-            continue
         if entry.faction != partial.faction:
             continue
         matches = match_occurrences(partial.pilots, full_pilots)
         if matches is None:
+            continue
+        output_squad = {
+            "faction": partial.faction,
+            "name": "",
+            "pilots": full_pilots,
+            "obstacles": list(partial.obstacles),
+        }
+        validation = validate_squad(output_squad, catalog)
+        if not validation.get("legal"):
+            continue
+        points = int(validation.get("points") or 0)
+        if not (46 <= points <= int(request.max_points)):
             continue
         delta = compute_added_delta(
             partial.pilots,
@@ -782,16 +792,17 @@ def _neural_completion_candidates(
         added_cards = _added_card_set(delta)
         if excluded_by_mode(added_cards, excluded, exclude_mode):
             continue
-        snapshot_idx = snapshot.squad_by_signature.get(entry.signature)
+        signature = squad_signature(partial.faction, list(partial.obstacles), full_pilots)
+        snapshot_idx = snapshot.squad_by_signature.get(signature)
         if snapshot_idx is not None:
             evidence = evidence_dict(snapshot.squads[snapshot_idx].stats.as_dict(), cfg)
         else:
             evidence = zero_evidence()
         proposal = CompletionProposal(
-            signature=entry.signature,
+            signature=signature,
             source="neural_v2",
-            xws=entry.xws,
-            points=int(entry.points),
+            xws=squad_to_xws(output_squad, catalog),
+            points=points,
             added=delta,
             adapted_for_points=bool(partial.adapted_for_points or entry.adapted_for_points),
             evidence=evidence,

@@ -4,7 +4,9 @@ from __future__ import annotations
 from typing import Any
 
 from .config import config_to_dict, get_config
+from .errors import validate_source_request
 from .legality import get_catalog, points_revision
+from .neural_provider import get_neural_provider
 from .completion import complete_squad
 from .lists import recommend_lists
 from .loadouts import recommend_loadouts
@@ -37,6 +39,8 @@ def get_config_response() -> RecommenderConfigResponse:
             "pilots_with_loadouts": len(snapshot.loadouts_by_pilot),
             "points_revision": snapshot.meta.points_revision,
         }
+    provider = get_neural_provider(cfg, catalog)
+    neural_available = provider is not None
     return RecommenderConfigResponse(
         points_revision=points_revision(catalog),
         badge_thresholds=data["badge_thresholds"],
@@ -44,23 +48,44 @@ def get_config_response() -> RecommenderConfigResponse:
         diversity=data["diversity"],
         scoring=data["scoring"],
         pool=data["pool"],
-        neural_available=False,
+        neural_available=neural_available,
         neural_enabled=cfg.neural_enabled,
         neural_bundle_configured=bool(cfg.neural_bundle_path),
-        experimental_enabled=False,
+        experimental_enabled=neural_available,
         snapshot_version=snapshot_version,
         built_at=built_at,
         totals=totals,
     )
 
 
+def _neural_provider_for(request: Any, cfg: Any, catalog: dict[str, Any]) -> Any:
+    validate_source_request(request)
+    if not bool(getattr(request, "include_experimental", False)):
+        return None
+    if getattr(request, "source_filter", None) == "meta_v1":
+        return None
+    return get_neural_provider(cfg, catalog)
+
+
 def get_loadouts(request: LoadoutRequest) -> LoadoutResponse:
-    return recommend_loadouts(request)
+    validate_source_request(request)
+    cfg = get_config()
+    catalog = get_catalog()
+    provider = _neural_provider_for(request, cfg, catalog)
+    return recommend_loadouts(request, catalog=catalog, config=cfg, neural_provider=provider)
 
 
 def get_lists(request: ListsRequest) -> ListsResponse:
-    return recommend_lists(request)
+    validate_source_request(request)
+    cfg = get_config()
+    catalog = get_catalog()
+    provider = _neural_provider_for(request, cfg, catalog)
+    return recommend_lists(request, catalog=catalog, config=cfg, neural_provider=provider)
 
 
 def get_complete(request: CompleteRequest) -> CompleteResponse:
-    return complete_squad(request)
+    validate_source_request(request)
+    cfg = get_config()
+    catalog = get_catalog()
+    provider = _neural_provider_for(request, cfg, catalog)
+    return complete_squad(request, catalog=catalog, config=cfg, neural_provider=provider)

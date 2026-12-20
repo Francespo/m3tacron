@@ -158,6 +158,38 @@ def add_standing(
     return int(ps.id)
 
 
+def add_match(
+    session: Session,
+    *,
+    tournament_id: int,
+    player1_id: int,
+    player2_id: int,
+    round_number: int = 1,
+    round_type: str = "swiss",
+    scenario: str | None = None,
+    player1_score: int = 100,
+    player2_score: int = 80,
+    winner_id: int | None = None,
+    is_bye: bool = False,
+) -> int:
+    match = Match(
+        tournament_id=tournament_id,
+        round_number=round_number,
+        round_type=round_type,
+        scenario=scenario,
+        player1_id=player1_id,
+        player2_id=player2_id,
+        player1_score=player1_score,
+        player2_score=player2_score,
+        winner_id=winner_id,
+        is_bye=is_bye,
+    )
+    session.add(match)
+    session.commit()
+    session.refresh(match)
+    return int(match.id)
+
+
 def squad_pilots(
     *,
     p1_upgrades: dict[str, list[str]] | None = None,
