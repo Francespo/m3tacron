@@ -50,8 +50,34 @@ def load_all_pilots(source: DataSource = DataSource.XWA) -> dict:
                         # Store pilot's legal upgrade slots (used to filter compatible upgrades on detail page)
                         raw_slots = pilot.get("slots") or []
                         normalized_slots = [str(s).strip().lower() for s in raw_slots if s]
+                        canonical_slots = [str(s).strip() for s in raw_slots if s]
                         # Effective actions: pilot shipActions override ship defaults if present
                         eff_actions = pilot.get("shipActions") if pilot.get("shipActions") is not None else ship_data.get("actions", [])
+                        # Effective stats: standard-loadout / scenario pilots can
+                        # override the chassis stat line (shipStats or stats).
+                        pilot_stats_raw = pilot.get("stats") or pilot.get("shipStats") or ship_stats_raw
+                        p_stats_flat = {}
+                        p_arcs: dict[str, int] = {}
+                        for s_entry in pilot_stats_raw or []:
+                            stat_type = s_entry.get("type")
+                            if stat_type in ("hull", "shields", "agility"):
+                                p_stats_flat[stat_type] = s_entry.get("value", 0)
+                            elif stat_type == "attack":
+                                val = int(s_entry.get("value", 0) or 0)
+                                p_stats_flat["attack"] = max(p_stats_flat.get("attack", 0), val)
+                                arc_name = s_entry.get("arc")
+                                if arc_name:
+                                    p_arcs[arc_name] = val
+                        if not p_stats_flat:
+                            p_stats_flat = dict(stats_flat)
+                            p_arcs = dict(ship_arcs)
+                        standard_loadout = pilot.get("standardLoadout")
+                        if standard_loadout is None:
+                            standard_loadout = None
+                        elif isinstance(standard_loadout, list):
+                            standard_loadout = [str(x) for x in standard_loadout if x]
+                        else:
+                            standard_loadout = []
                         all_pilots[xws_id] = {
                             "name": pilot.get("name", xws_id),
                             "caption": pilot.get("caption", ""),
@@ -65,25 +91,33 @@ def load_all_pilots(source: DataSource = DataSource.XWA) -> dict:
                             "cost": pilot.get("cost", 0),
                             "loadout": pilot.get("loadout", 0),
                             "ability": pilot.get("ability", ""),
+                            "text": pilot.get("text", ""),
                             "slots": normalized_slots,
+                            "slots_canonical": canonical_slots,
                             # Keywords / charges / force for YASB-style filters
                             "keywords": [str(k).strip() for k in (pilot.get("keywords") or []) if k],
                             "charges": pilot.get("charges"),
                             "force": pilot.get("force"),
                             # Effective ship actions (for Action / Linked Action filtering)
                             "ship_actions": eff_actions,
-                            # Ship stats for filtering
-                            "hull": stats_flat.get("hull"),
-                            "shields": stats_flat.get("shields"),
-                            "agility": stats_flat.get("agility"),
-                            "attack": stats_flat.get("attack"),
-                            "ship_arcs": ship_arcs,
+                            "ship_ability": pilot.get("shipAbility"),
+                            # Effective ship stats for filtering and builder rules
+                            "hull": p_stats_flat.get("hull"),
+                            "shields": p_stats_flat.get("shields"),
+                            "agility": p_stats_flat.get("agility"),
+                            "attack": p_stats_flat.get("attack"),
+                            "ship_arcs": p_arcs,
                             "size": ship_size,
                             "limited": pilot.get("limited", 0),
-                            # Formats
-                            "valid_in_standard": pilot.get("standard", False) or pilot.get("extended", False),
+                            "restricted": pilot.get("restricted", 0) or 0,
+                            "standard": bool(pilot.get("standard", False)),
+                            "extended": bool(pilot.get("extended", False)),
+                            # Standard Loadout pilots carry a fixed list of upgrades
+                            # (None means the pilot is a normal, customizable card).
+                            "standard_loadout": standard_loadout,
                             "wildspace": pilot.get("wildspace", False),
                             "epic": pilot.get("epic", False),
+                            "valid_in_standard": bool(pilot.get("standard", False)),
                         }
             except Exception:
                 continue
