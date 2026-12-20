@@ -292,3 +292,161 @@ export interface SuggestionSet {
 	context: SuggestionContext;
 	items: SuggestionItem[];
 }
+
+/* -------------------------------------------------------------------------- */
+/* Recommender v1 API contracts (m3ta-rec/v1)                                  */
+/* -------------------------------------------------------------------------- */
+
+export interface RecommenderEvidence {
+	games: number;
+	wins: number;
+	win_rate: number;
+	lists: number;
+	show_badge: boolean;
+}
+
+export interface RecommenderNeuralMeta {
+	model_version: string;
+	predicted_wr_vs_meta?: number | null;
+	sim_wr_vs_meta?: number | null;
+	sim_games?: number | null;
+	novelty_score?: number | null;
+	synergy_highlights?: string[];
+}
+
+export type RecommenderSource = 'meta_v1' | 'neural_v2';
+export type RecommenderSourceFilter = 'all' | 'meta_v1' | 'neural_v2';
+export type RecommenderIncludeMode = 'all' | 'any';
+export type RecommenderExcludeMode = 'any' | 'all';
+
+export interface LoadoutRequest {
+	pilot_xws: string;
+	faction?: string | null;
+	current_squad_xws?: Record<string, unknown> | string | null;
+	exclude_cards?: string[];
+	exclude_mode?: RecommenderExcludeMode;
+	owned_card_ids?: string[] | null;
+	exclude_signatures?: string[];
+	count?: number;
+	seed?: number;
+	include_experimental?: boolean;
+	source_filter?: RecommenderSourceFilter | null;
+}
+
+export interface LoadoutProposal {
+	signature: string;
+	source: RecommenderSource;
+	upgrades: Record<string, string[]>;
+	loadout_spent: number;
+	adapted_for_points: boolean;
+	score: number;
+	diversity_tag: 'primary' | 'variant' | 'alternative' | string;
+	evidence: RecommenderEvidence;
+	neural_meta: RecommenderNeuralMeta | null;
+}
+
+export interface LoadoutResponse {
+	schema_version: 'm3ta-rec/v1';
+	points_revision: string;
+	pilot_xws: string;
+	loadout_budget: number;
+	proposals: LoadoutProposal[];
+}
+
+export interface ListsRequest {
+	faction?: string | null;
+	include_pilots?: string[];
+	include_ships?: string[];
+	include_cards?: string[];
+	include_mode?: RecommenderIncludeMode;
+	exclude_cards?: string[];
+	exclude_mode?: RecommenderExcludeMode;
+	min_points?: number;
+	max_points?: number;
+	owned_card_ids?: string[] | null;
+	limit?: number;
+	offset?: number;
+	include_experimental?: boolean;
+	source_filter?: RecommenderSourceFilter | null;
+}
+
+export interface ListProposal {
+	signature: string;
+	faction?: string | null;
+	xws: Record<string, unknown>;
+	points: number;
+	source: RecommenderSource;
+	evidence: RecommenderEvidence;
+	neural_meta: RecommenderNeuralMeta | null;
+}
+
+export interface ListsResponse {
+	schema_version: 'm3ta-rec/v1';
+	points_revision: string;
+	lists: ListProposal[];
+	total?: number | null;
+	limit?: number | null;
+	offset?: number | null;
+}
+
+export interface CompleteRequest {
+	partial_squad_xws: Record<string, unknown> | string;
+	exclude_cards?: string[];
+	exclude_mode?: RecommenderExcludeMode;
+	owned_card_ids?: string[] | null;
+	max_points?: number;
+	count?: number;
+	include_experimental?: boolean;
+	source_filter?: RecommenderSourceFilter | null;
+}
+
+export interface AddedPilot {
+	id: string;
+	ship: string;
+}
+
+export interface AddedUpgrade {
+	pilot_id: string;
+	slot: string;
+	upgrade_xws: string;
+}
+
+export interface AddedDelta {
+	pilots: AddedPilot[];
+	upgrades: AddedUpgrade[];
+	obstacles_defaulted: boolean;
+}
+
+export interface CompletionProposal {
+	signature: string;
+	source: RecommenderSource;
+	xws: Record<string, unknown>;
+	points: number;
+	added: AddedDelta;
+	adapted_for_points: boolean;
+	evidence: RecommenderEvidence;
+	neural_meta: RecommenderNeuralMeta | null;
+}
+
+export interface CompleteResponse {
+	schema_version: 'm3ta-rec/v1';
+	points_revision: string;
+	proposals: CompletionProposal[];
+}
+
+export interface RecommenderConfigResponse {
+	schema_version: 'm3ta-rec/v1';
+	points_revision: string;
+	badge_thresholds: { min_games?: number; min_lists?: number };
+	recency: { days?: number; min_recent_games?: number; weight?: number };
+	diversity: { mmr_lambda?: number };
+	scoring?: Record<string, unknown>;
+	pool?: Record<string, unknown>;
+	neural_available: boolean;
+	neural_enabled?: boolean;
+	neural_bundle_configured?: boolean;
+	experimental_enabled: boolean;
+	snapshot_version?: string;
+	built_at?: string | null;
+	totals?: Record<string, unknown>;
+}
