@@ -153,6 +153,7 @@ _warm_state: dict = {
     "detail_snapshots": {},        # {ds: {elapsed_s, pilots, upgrades}}
     "endpoints": {"ok": 0, "fail": 0, "elapsed_s": None, "items": []},  # last _probe_warm_endpoints
     "ship_details": {"ok": 0, "fail": 0, "elapsed_s": None, "total_urls": 0, "workers": None},
+    "recommender": {},             # {elapsed_s, squads, loadouts, snapshot_version, error?}
     "history": [],                 # last 5 warm runs (for debugging)
 }
 
@@ -271,6 +272,34 @@ def _warm_detail_snapshots() -> None:
         except Exception as e:
             print(f"[prewarm] detail snapshot {ds.value}: FAILED ({e})")
             _warm_state["detail_snapshots"][ds.value] = {"error": str(e)}
+
+
+def _warm_recommender_snapshot(force_refresh: bool = False, data_version: str | None = None) -> None:
+    """Eagerly build/restore the recommender snapshot for the current version."""
+    import time as _t
+    from datetime import datetime, timezone
+    from .recommender.snapshot import warm_snapshot
+
+    t0 = _t.time()
+    try:
+        snap = warm_snapshot(force_refresh=force_refresh, data_version=data_version)
+        elapsed = _t.time() - t0
+        _warm_state["recommender"] = {
+            "elapsed_s": round(elapsed, 2),
+            "squads": len(snap.squads),
+            "loadouts": sum(len(v) for v in snap.loadouts_by_pilot.values()),
+            "configs": len(snap.loadouts_by_pilot),
+            "snapshot_version": snap.version_key,
+            "built_at": snap.meta.built_at,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        print(
+            f"[prewarm] recommender snapshot: {elapsed:.1f}s ✓ "
+            f"(squads {len(snap.squads)}, loadouts {_warm_state['recommender']['loadouts']})"
+        )
+    except Exception as e:
+        _warm_state["recommender"] = {"error": str(e), "at": datetime.now(timezone.utc).isoformat()}
+        print(f"[prewarm] recommender snapshot: FAILED ({e})")
 
 
 def _partition_lists_by_ship(
@@ -643,6 +672,8 @@ def _prewarm_cache(trigger: str = "startup"):
                 _persist_warm_cache()
                 _warm_detail_snapshots()
                 _persist_warm_cache()
+                _warm_recommender_snapshot(force_refresh=refresh)
+                _persist_warm_cache()
                 _warm_ship_details()
                 elapsed = time.time() - t0
                 now = _dt.datetime.now(_dt.timezone.utc).isoformat()
@@ -654,6 +685,7 @@ def _prewarm_cache(trigger: str = "startup"):
                     "endpoints": dict(_warm_state["endpoints"]),
                     "ship_details": dict(_warm_state["ship_details"]),
                     "detail_snapshots": dict(_warm_state["detail_snapshots"]),
+                    "recommender": dict(_warm_state["recommender"]),
                     "trigger": trigger,
                 })
                 # Sync the cache version and persist warm cache to disk
@@ -773,6 +805,8 @@ def _start_cache_auto_rewarm():
                             _persist_warm_cache()
                             _warm_detail_snapshots()
                             _persist_warm_cache()
+                            _warm_recommender_snapshot(force_refresh=True, data_version=cur)
+                            _persist_warm_cache()
                             _warm_ship_details()
                         finally:
                             reset_force_refresh(force_token)
@@ -785,6 +819,7 @@ def _start_cache_auto_rewarm():
                             "endpoints": dict(_warm_state["endpoints"]),
                             "ship_details": dict(_warm_state["ship_details"]),
                             "detail_snapshots": dict(_warm_state["detail_snapshots"]),
+                            "recommender": dict(_warm_state["recommender"]),
                             "trigger": f"auto-rewarm {last_seen}->{cur}",
                         })
                         # Seal the new version and persist to disk
