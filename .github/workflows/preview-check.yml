@@ -1,0 +1,408 @@
+name: Preview Deployment
+
+# Turns Coolify's per-PR preview deployment into a GitHub check.
+#
+# Coolify comments on the PR when a preview finishes (or fails), but those
+# comments are not checks: preview failures stay invisible to CI and to agents.
+# This workflow polls the preview itself and passes only when:
+#   - HTTPS verifies with a real certificate (no `curl -k`)
+#   - https://<pr>.dev.m3tacron.com/ returns HTTP 200
+#   - https://<pr>.dev.m3tacron.com/api/cache/stats returns JSON whose
+#     config.code_version matches the PR head SHA
+#
+# Previews share the production database, so only the homepage and the light
+# cache/stats endpoint are checked. Transient states (503, Traefik default
+# cert, old SHA, connection errors) are tolerated while the deploy rolls out.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number whose preview should be checked"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: preview-deployment-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Preview deployment
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: Resolve PR and expected commit
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PR: ${{ inputs.pr }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+          EVENT_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          EVENT_REPO: ${{ github.event.repository.full_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            PR="$INPUT_PR"
+            if ! printf '%s' "$PR" | grep -Eq '^[0-9]+$'; then
+              echo "::error::not a PR number: $PR"
+              exit 1
+            fi
+            PR_JSON="$(gh api "repos/$REPO/pulls/$PR")"
+            SHA="$(printf '%s' "$PR_JSON" | jq -r '.head.sha // empty')"
+            # workflow_dispatch runs with the base repository token, so it can
+            # comment even on a PR opened from a fork.
+            COMMENT_ALLOWED="true"
+          else
+            PR="$EVENT_PR"
+            SHA="$EVENT_SHA"
+            COMMENT_ALLOWED="true"
+            if [ "$EVENT_HEAD_REPO" != "$EVENT_REPO" ]; then
+              COMMENT_ALLOWED="false"
+            fi
+          fi
+          if ! printf '%s' "$PR" | grep -Eq '^[0-9]+$'; then
+            echo "::error::could not resolve PR number"
+            exit 1
+          fi
+          if [ -z "$SHA" ] || [ "$SHA" = "null" ]; then
+            echo "::error::could not resolve head SHA for PR #$PR"
+            exit 1
+          fi
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "url=https://${PR}.dev.m3tacron.com" >> "$GITHUB_OUTPUT"
+          echo "comment_allowed=$COMMENT_ALLOWED" >> "$GITHUB_OUTPUT"
+          echo "Checking preview for PR #$PR (expected commit $SHA)"
+
+      - name: Wait for preview to become healthy
+        id: validate
+        env:
+          PR: ${{ steps.target.outputs.pr }}
+          EXPECTED_SHA: ${{ steps.target.outputs.sha }}
+          URL: ${{ steps.target.outputs.url }}
+          WAIT_SECONDS: "600"
+          POLL_SECONDS: "25"
+        run: |
+          set -uo pipefail
+          RESULT_FILE="${RUNNER_TEMP}/preview-result.json"
+          START_TS="$(date +%s)"
+          DEADLINE=$(( START_TS + WAIT_SECONDS ))
+          ATTEMPT=0
+
+          LAST_KIND="unreachable"
+          LAST_DETAIL="no response from preview"
+          LAST_HTTP="000"
+          LAST_BODY=""
+          LAST_SERVED=""
+
+          sanitize() {
+            tr '\r\n' '  ' | sed 's/[[:space:]]\{1,\}/ /g' | cut -c1-400
+          }
+
+          tls_error() {
+            local rc="$1" err="$2"
+            case "$rc" in
+              35|51|53|54|58|59|60|64|66|77|80|82|83|90|91)
+                return 0 ;;
+            esac
+            printf '%s' "$err" | grep -qiE 'SSL certificate|self-signed|certificate|SSL:|TLS'
+          }
+
+          write_result() {
+            local status="$1" kind="$2" title="$3" detail="$4"
+            jq -n \
+              --arg status "$status" \
+              --arg kind "$kind" \
+              --arg title "$title" \
+              --arg detail "$detail" \
+              --arg expected "$EXPECTED_SHA" \
+              --arg served "$LAST_SERVED" \
+              --arg http_status "$LAST_HTTP" \
+              --arg body_snippet "$LAST_BODY" \
+              --arg url "$URL" \
+              --arg pr "$PR" \
+              '{status:$status, kind:$kind, title:$title, detail:$detail, expected:$expected, served:$served, http_status:$http_status, body_snippet:$body_snippet, url:$url, pr:$pr}' \
+              > "$RESULT_FILE"
+          }
+
+          write_summary() {
+            local status="$1" title="$2" detail="$3"
+            local elapsed=$(( $(date +%s) - START_TS ))
+            {
+              echo "## Preview deployment: $status"
+              echo
+              echo "- PR: #$PR"
+              echo "- Preview URL: $URL"
+              echo "- Expected commit: \`$EXPECTED_SHA\`"
+              if [ -n "$LAST_SERVED" ]; then
+                echo "- Served commit: \`$LAST_SERVED\`"
+              fi
+              if [ -n "$LAST_HTTP" ]; then
+                echo "- Last HTTP status: \`$LAST_HTTP\`"
+              fi
+              echo
+              echo "**$title**"
+              echo
+              echo "$detail"
+              if [ -n "$LAST_BODY" ]; then
+                echo
+                echo "Response snippet:"
+                echo '```'
+                echo "$LAST_BODY"
+                echo '```'
+              fi
+              echo
+              echo "Checked for ${elapsed}s across ${ATTEMPT} attempt(s)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          while :; do
+            ATTEMPT=$(( ATTEMPT + 1 ))
+            echo "Attempt $ATTEMPT at $(date -u +%H:%M:%SZ): checking $URL"
+
+            HOME_BODY="${RUNNER_TEMP}/preview-home.html"
+            HOME_ERR="${RUNNER_TEMP}/preview-home.err"
+            if home_out="$(curl -sS -o "$HOME_BODY" -w '%{http_code}' \
+              --connect-timeout 10 --max-time 20 "$URL/" 2>"$HOME_ERR")"; then
+              home_rc=0
+            else
+              home_rc=$?
+            fi
+            home_code="${home_out:-000}"
+            home_err="$(sanitize < "$HOME_ERR" 2>/dev/null || true)"
+
+            if [ "$home_rc" -ne 0 ]; then
+              if tls_error "$home_rc" "$home_err"; then
+                LAST_KIND="tls"
+                LAST_DETAIL="TLS certificate verification failed (curl exit $home_rc): $home_err"
+                echo "  TLS invalid: $LAST_DETAIL"
+              else
+                LAST_KIND="unreachable"
+                LAST_DETAIL="connection failed (curl exit $home_rc): $home_err"
+                echo "  unreachable: $LAST_DETAIL"
+              fi
+              LAST_HTTP="$home_code"
+              LAST_BODY=""
+              LAST_SERVED=""
+            elif [ "$home_code" != "200" ]; then
+              snippet="$(sanitize < "$HOME_BODY" 2>/dev/null || true)"
+              LAST_KIND="unhealthy"
+              LAST_DETAIL="homepage returned HTTP $home_code"
+              LAST_HTTP="$home_code"
+              LAST_BODY="$snippet"
+              LAST_SERVED=""
+              echo "  homepage HTTP $home_code: ${snippet:0:160}"
+            else
+              STATS_BODY="${RUNNER_TEMP}/preview-stats.json"
+              STATS_ERR="${RUNNER_TEMP}/preview-stats.err"
+              if stats_out="$(curl -sS -o "$STATS_BODY" -w '%{http_code}' \
+                --connect-timeout 10 --max-time 20 "$URL/api/cache/stats" 2>"$STATS_ERR")"; then
+                stats_rc=0
+              else
+                stats_rc=$?
+              fi
+              stats_code="${stats_out:-000}"
+              stats_err="$(sanitize < "$STATS_ERR" 2>/dev/null || true)"
+
+              if [ "$stats_rc" -ne 0 ]; then
+                if tls_error "$stats_rc" "$stats_err"; then
+                  LAST_KIND="tls"
+                  LAST_DETAIL="TLS certificate verification failed on /api/cache/stats (curl exit $stats_rc): $stats_err"
+                  echo "  TLS invalid: $LAST_DETAIL"
+                else
+                  LAST_KIND="unreachable"
+                  LAST_DETAIL="connection failed on /api/cache/stats (curl exit $stats_rc): $stats_err"
+                  echo "  unreachable: $LAST_DETAIL"
+                fi
+                LAST_HTTP="$stats_code"
+                LAST_BODY=""
+                LAST_SERVED=""
+              elif [ "$stats_code" != "200" ]; then
+                snippet="$(sanitize < "$STATS_BODY" 2>/dev/null || true)"
+                LAST_KIND="unhealthy"
+                LAST_DETAIL="/api/cache/stats returned HTTP $stats_code"
+                LAST_HTTP="$stats_code"
+                LAST_BODY="$snippet"
+                LAST_SERVED=""
+                echo "  /api/cache/stats HTTP $stats_code: ${snippet:0:160}"
+              elif ! jq -e . "$STATS_BODY" >/dev/null 2>&1; then
+                snippet="$(sanitize < "$STATS_BODY" 2>/dev/null || true)"
+                LAST_KIND="unhealthy"
+                LAST_DETAIL="/api/cache/stats returned invalid JSON"
+                LAST_HTTP="$stats_code"
+                LAST_BODY="$snippet"
+                LAST_SERVED=""
+                echo "  /api/cache/stats invalid JSON: ${snippet:0:160}"
+              else
+                served="$(jq -r '.config.code_version // empty' "$STATS_BODY")"
+                LAST_SERVED="$served"
+                LAST_HTTP="$stats_code"
+                LAST_BODY=""
+                if [ "$served" = "$EXPECTED_SHA" ]; then
+                  DETAIL="Preview is healthy: HTTPS verified, homepage HTTP 200, /api/cache/stats reports the expected commit."
+                  echo "$DETAIL"
+                  write_result "success" "ready" "Preview deployment is ready" "$DETAIL"
+                  write_summary "ready" "Preview deployment is ready" "$DETAIL"
+                  exit 0
+                fi
+                LAST_KIND="stale"
+                LAST_DETAIL="preview is serving commit ${served:-<missing>}, expected $EXPECTED_SHA"
+                echo "  serving commit ${served:-<missing>}, waiting for $EXPECTED_SHA"
+              fi
+            fi
+
+            if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+              break
+            fi
+            sleep "$POLL_SECONDS"
+          done
+
+          ELAPSED=$(( $(date +%s) - START_TS ))
+          case "$LAST_KIND" in
+            tls)
+              HOSTPORT="${URL#https://}"
+              HOSTPORT="${HOSTPORT%%/*}"
+              HOST="${HOSTPORT%%:*}"
+              CONNECT="$HOSTPORT"
+              case "$CONNECT" in
+                *:*) ;;
+                *) CONNECT="${HOST}:443" ;;
+              esac
+              CERT_INFO="$(echo | timeout 8 openssl s_client -connect "$CONNECT" -servername "$HOST" 2>/dev/null \
+                | openssl x509 -noout -subject -issuer 2>/dev/null | tr '\n' ' ' | sanitize || true)"
+              TITLE="TLS certificate is invalid"
+              DETAIL="$LAST_DETAIL"
+              if [ -n "$CERT_INFO" ]; then
+                DETAIL="$DETAIL; presented certificate: $CERT_INFO"
+              fi
+              if printf '%s' "$CERT_INFO" | grep -q 'TRAEFIK DEFAULT CERT'; then
+                TITLE="TLS certificate is invalid (Traefik default certificate)"
+              fi
+              KIND="tls_invalid"
+              ;;
+            stale)
+              TITLE="Preview is serving a different commit"
+              DETAIL="expected $EXPECTED_SHA but preview reports ${LAST_SERVED:-<missing>}"
+              KIND="stale_commit"
+              ;;
+            unhealthy)
+              TITLE="Preview deployment never became healthy"
+              DETAIL="timed out after ${ELAPSED}s; last check: $LAST_DETAIL"
+              KIND="unhealthy"
+              ;;
+            *)
+              TITLE="Preview is unreachable"
+              DETAIL="timed out after ${ELAPSED}s; last error: $LAST_DETAIL"
+              KIND="unreachable"
+              ;;
+          esac
+
+          echo "::error::Preview deployment failed for PR #$PR: $TITLE - $DETAIL"
+          write_result "failure" "$KIND" "$TITLE" "$DETAIL"
+          write_summary "failed" "$TITLE" "$DETAIL"
+          exit 1
+
+      - name: Update PR comment
+        if: always() && steps.target.outcome == 'success'
+        env:
+          PR: ${{ steps.target.outputs.pr }}
+          COMMENT_ALLOWED: ${{ steps.target.outputs.comment_allowed }}
+          RESULT_FILE: ${{ runner.temp }}/preview-result.json
+        run: |
+          set -uo pipefail
+          if [ "$COMMENT_ALLOWED" != "true" ]; then
+            echo "::notice::Skipping PR comment: token cannot write comments for fork PRs."
+            exit 0
+          fi
+          if [ ! -f "$RESULT_FILE" ]; then
+            echo "::warning::validation result not found; skipping PR comment."
+            exit 0
+          fi
+
+          STATUS="$(jq -r '.status' "$RESULT_FILE")"
+          TITLE="$(jq -r '.title' "$RESULT_FILE")"
+          DETAIL="$(jq -r '.detail' "$RESULT_FILE")"
+          EXPECTED="$(jq -r '.expected' "$RESULT_FILE")"
+          SERVED="$(jq -r '.served' "$RESULT_FILE")"
+          HTTP_STATUS="$(jq -r '.http_status' "$RESULT_FILE")"
+          BODY_SNIPPET="$(jq -r '.body_snippet' "$RESULT_FILE")"
+          URL="$(jq -r '.url' "$RESULT_FILE")"
+
+          BODY_FILE="${RUNNER_TEMP}/preview-comment.md"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          {
+            echo "<!-- preview-deployment-check -->"
+            if [ "$STATUS" = "success" ]; then
+              echo "### Preview deployment: ready"
+              echo
+              echo "Preview for commit \`$EXPECTED\` is healthy."
+            else
+              echo "### Preview deployment: failed"
+              echo
+              echo "**$TITLE**"
+              echo
+              echo "$DETAIL"
+            fi
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Preview | $URL |"
+            echo "| Expected commit | \`$EXPECTED\` |"
+            if [ -n "$SERVED" ]; then
+              echo "| Served commit | \`$SERVED\` |"
+            fi
+            if [ -n "$HTTP_STATUS" ] && [ "$HTTP_STATUS" != "000" ]; then
+              echo "| Last HTTP status | \`$HTTP_STATUS\` |"
+            fi
+            if [ "$STATUS" != "success" ] && [ -n "$BODY_SNIPPET" ]; then
+              echo
+              echo "Response snippet:"
+              echo '```'
+              echo "$BODY_SNIPPET"
+              echo '```'
+            fi
+            if [ "$STATUS" != "success" ]; then
+              # Best-effort context only; never affects the check result.
+              COOLIFY="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                --jq '[.[] | select(.user.login | test("m3tacron-dev-prod"))] | last | if . == null then "" else "\(.user.login): \(.body | split("\n")[0] | .[0:200])" end' \
+                2>/dev/null || true)"
+              if [ -n "$COOLIFY" ]; then
+                echo
+                echo "Latest Coolify bot comment: $COOLIFY"
+              fi
+            fi
+            echo
+            echo "[Workflow run]($RUN_URL)"
+          } > "$BODY_FILE"
+
+          COMMENT_ID="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- preview-deployment-check -->")) | .id' \
+            2>/dev/null | tail -n 1 || true)"
+
+          if [ -n "$COMMENT_ID" ]; then
+            if ! jq -n --rawfile body "$BODY_FILE" '{body: $body}' \
+              | gh api --method PATCH "repos/$REPO/issues/comments/$COMMENT_ID" --input - >/dev/null; then
+              echo "::warning::could not update preview deployment comment on PR #$PR"
+            fi
+          else
+            if ! jq -n --rawfile body "$BODY_FILE" '{body: $body}' \
+              | gh api --method POST "repos/$REPO/issues/$PR/comments" --input - >/dev/null; then
+              echo "::warning::could not create preview deployment comment on PR #$PR"
+            fi
+          fi
+          exit 0
