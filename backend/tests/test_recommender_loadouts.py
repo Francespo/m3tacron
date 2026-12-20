@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -14,7 +15,14 @@ from backend.recommender.schemas import LoadoutRequest
 from backend.recommender.snapshot import build_snapshot
 
 from backend.tests.build_fixtures import fake_catalog
-from backend.tests.recommender_fixtures import seed_recommender_db, snapshot_catalog
+from backend.tests.recommender_fixtures import (
+    add_list_row,
+    add_standing,
+    add_tournament,
+    new_session,
+    seed_recommender_db,
+    snapshot_catalog,
+)
 
 
 def test_jaccard_and_normalize_scores():
@@ -250,3 +258,54 @@ def test_loadout_request_path_does_not_open_db(monkeypatch):
     )
     assert response.pilot_xws == "p1"
     assert len(response.proposals) == 2
+
+
+def _standard_loadout_snapshot(*, drift: bool):
+    session = new_session()
+    catalog = snapshot_catalog()
+    tournament_id = add_tournament(session, day=date(2026, 12, 1))
+    upgrades = {"talent": ["talent"]} if drift else {"talent": ["fixed_normal", "fixed_only"]}
+    list_id = add_list_row(
+        session,
+        canonical_signature="sl_row",
+        faction="rebelalliance",
+        points=48,
+        pilots=[
+            {"id": "p_std", "ship": "shipx", "upgrades": upgrades},
+            {"id": "p2", "ship": "shipx", "upgrades": {}},
+            {"id": "p3", "ship": "shipx", "upgrades": {}},
+        ],
+    )
+    add_standing(
+        session,
+        tournament_id=tournament_id,
+        list_id=list_id,
+        player_name="SL Player",
+        swiss_wins=5,
+        swiss_losses=3,
+    )
+    snap = build_snapshot(session=session, catalog=catalog, as_of="2026-12-19", data_version="dv1")
+    return snap, catalog
+
+
+def test_standard_loadout_attaches_historical_evidence_and_marks_drift():
+    snap, catalog = _standard_loadout_snapshot(drift=False)
+    response = recommend_loadouts(
+        LoadoutRequest(pilot_xws="p_std", count=1), snapshot=snap, catalog=catalog
+    )
+    assert len(response.proposals) == 1
+    proposal = response.proposals[0]
+    assert proposal.adapted_for_points is False
+    assert proposal.evidence.games == 8
+    assert proposal.evidence.wins == 5
+
+    drifted_snap, drifted_catalog = _standard_loadout_snapshot(drift=True)
+    drifted = recommend_loadouts(
+        LoadoutRequest(pilot_xws="p_std", count=1),
+        snapshot=drifted_snap,
+        catalog=drifted_catalog,
+    )
+    assert len(drifted.proposals) == 1
+    assert drifted.proposals[0].adapted_for_points is True
+    assert drifted.proposals[0].signature == proposal.signature
+    assert drifted.proposals[0].evidence.games == 8
