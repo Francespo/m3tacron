@@ -5,13 +5,15 @@ from fastapi import APIRouter, HTTPException
 
 from ..recommender.errors import RecommenderError
 from ..recommender.schemas import (
+    CompleteRequest,
+    CompleteResponse,
     ListsRequest,
     ListsResponse,
     LoadoutRequest,
     LoadoutResponse,
     RecommenderConfigResponse,
 )
-from ..recommender.service import get_config_response, get_lists, get_loadouts
+from ..recommender.service import get_complete, get_config_response, get_lists, get_loadouts
 
 router = APIRouter(prefix="/api/recommender", tags=["Recommender"])
 
@@ -33,5 +35,13 @@ def recommender_loadouts_endpoint(request: LoadoutRequest):
 def recommender_lists_endpoint(request: ListsRequest):
     try:
         return get_lists(request)
+    except RecommenderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+
+
+@router.post("/complete", response_model=CompleteResponse)
+def recommender_complete_endpoint(request: CompleteRequest):
+    try:
+        return get_complete(request)
     except RecommenderError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc

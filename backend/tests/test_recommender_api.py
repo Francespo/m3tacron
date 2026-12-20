@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.recommender import completion as completion_mod
 from backend.recommender import lists as lists_mod
 from backend.recommender import loadouts as loadouts_mod
 from backend.recommender import service as service_mod
@@ -22,6 +23,8 @@ def _fixture(monkeypatch):
     monkeypatch.setattr(loadouts_mod, "get_snapshot", lambda **kwargs: snap)
     monkeypatch.setattr(lists_mod, "get_catalog", lambda: catalog)
     monkeypatch.setattr(lists_mod, "get_snapshot", lambda **kwargs: snap)
+    monkeypatch.setattr(completion_mod, "get_catalog", lambda: catalog)
+    monkeypatch.setattr(completion_mod, "get_snapshot", lambda **kwargs: snap)
     monkeypatch.setattr(service_mod, "get_catalog", lambda: catalog)
     return snap, catalog
 
@@ -109,7 +112,7 @@ def test_config_endpoint_and_openapi_paths(monkeypatch):
     assert "/api/recommender/loadouts" in schema["paths"]
     assert "/api/recommender/config" in schema["paths"]
     assert "/api/recommender/lists" in schema["paths"]
-    assert "/api/recommender/complete" not in schema["paths"]
+    assert "/api/recommender/complete" in schema["paths"]
 
 
 def test_forward_compatible_request_schemas():
@@ -162,6 +165,45 @@ def test_lists_endpoint_contract_and_errors(monkeypatch):
     experimental_required = client.post(
         "/api/recommender/lists",
         json={"source_filter": "neural_v2"},
+    )
+    assert experimental_required.status_code == 400
+    assert experimental_required.json()["detail"]["code"] == "experimental_required"
+
+
+def test_complete_endpoint_contract_and_errors(monkeypatch):
+    _fixture(monkeypatch)
+    partial = {
+        "faction": "rebelalliance",
+        "pilots": [{"id": "p1", "ship": "shipx", "upgrades": {"talent": ["talent"]}}],
+    }
+    response = client.post(
+        "/api/recommender/complete",
+        json={"partial_squad_xws": partial, "max_points": 50, "count": 3},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["schema_version"] == "m3ta-rec/v1"
+    assert data["points_revision"] == "xwa-50p-2026-10-11"
+    assert len(data["proposals"]) == 2
+    for proposal in data["proposals"]:
+        assert set(proposal) == {
+            "signature", "source", "xws", "points", "added",
+            "adapted_for_points", "evidence", "neural_meta",
+        }
+        assert set(proposal["added"]) == {"pilots", "upgrades", "obstacles_defaulted"}
+        assert proposal["xws"]["obstacles"] == ["obs1", "obs2", "obs3"]
+        assert proposal["neural_meta"] is None
+    bad = client.post(
+        "/api/recommender/complete",
+        json={"partial_squad_xws": {"faction": "rebelalliance", "pilots": [{"id": "nope"}]}},
+    )
+    assert bad.status_code == 400
+    assert bad.json()["detail"]["code"] == "invalid_partial_squad"
+    bad_shape = client.post("/api/recommender/complete", json={"max_points": 50})
+    assert bad_shape.status_code == 422
+    experimental_required = client.post(
+        "/api/recommender/complete",
+        json={"partial_squad_xws": partial, "source_filter": "neural_v2"},
     )
     assert experimental_required.status_code == 400
     assert experimental_required.json()["detail"]["code"] == "experimental_required"

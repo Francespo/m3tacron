@@ -5,9 +5,12 @@ from typing import Any
 
 from .config import config_to_dict, get_config
 from .legality import get_catalog, points_revision
+from .completion import complete_squad
 from .lists import recommend_lists
 from .loadouts import recommend_loadouts
 from .schemas import (
+    CompleteRequest,
+    CompleteResponse,
     ListsRequest,
     ListsResponse,
     LoadoutRequest,
@@ -57,3 +60,7 @@ def get_loadouts(request: LoadoutRequest) -> LoadoutResponse:
 
 def get_lists(request: ListsRequest) -> ListsResponse:
     return recommend_lists(request)
+
+
+def get_complete(request: CompleteRequest) -> CompleteResponse:
+    return complete_squad(request)
