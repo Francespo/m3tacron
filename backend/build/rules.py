@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,12 +45,22 @@ def _pilot_stat(pilot: dict[str, Any], key: str) -> int:
     return _as_int(pilot.get(key), 0)
 
 
+@lru_cache(maxsize=4096)
+def _norm_name_str(value: str) -> str:
+    return re.sub(r"\s+", " ", value.strip().casefold())
+
+
 def _norm_name(name: Any) -> str:
-    return re.sub(r"\s+", " ", str(name or "").strip().casefold())
+    return _norm_name_str(str(name or ""))
+
+
+@lru_cache(maxsize=4096)
+def _norm_text_str(value: str) -> str:
+    return value.strip().casefold()
 
 
 def _norm_text(value: Any) -> str:
-    return str(value or "").strip().casefold()
+    return _norm_text_str(str(value or ""))
 
 
 def _normalize_faction(value: Any) -> str:

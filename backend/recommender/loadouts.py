@@ -7,13 +7,13 @@ from typing import Any
 from ..build.codec import parse_squad_input
 from ..build.rules import slot_xws_key_for_upgrade
 from .canonicalize import (
-    CardResolver,
     canonical_upgrade_ids,
+    get_card_resolver,
     loadout_signature,
     normalize_card_refs,
     normalize_faction,
 )
-from .config import RecommenderConfig, get_config
+from .config import RecommenderConfig, config_fingerprint, get_config
 from .diversity import select_mmr
 from .errors import RecommenderError, validate_source_request
 from .legality import (
@@ -26,7 +26,7 @@ from .legality import (
 from .refitter import refit_loadout
 from .schemas import LoadoutProposal, LoadoutRequest, LoadoutResponse
 from .scoring import eb_win_rate, evidence_dict, score_stats, zero_evidence
-from .snapshot import LoadoutRecord, RecommenderSnapshot, StatsCounts, get_snapshot
+from .snapshot import LoadoutRecord, RecommenderSnapshot, StatsCounts, cache_bucket, get_snapshot
 
 INCOMPLETE_CONTEXT_CODES = {
     "min_ships",
@@ -114,47 +114,21 @@ def _parse_context_squad(
     return context_pilots, faction
 
 
-def _context_allows(
-    pilot_xws: str,
-    pilot_card: dict[str, Any],
-    upgrades: dict[str, list[str]],
-    context_pilots: list[dict[str, Any]],
-    faction: str,
-    catalog: dict[str, Any],
-    cache: dict[str, bool],
-) -> bool:
-    if not context_pilots:
-        return True
-    sig = loadout_signature(pilot_xws, upgrades)
-    if sig in cache:
-        return cache[sig]
-    candidate_pilots = list(context_pilots) + [
-        {"id": pilot_xws, "ship": str(pilot_card.get("ship") or ""), "upgrades": upgrades}
-    ]
-    base_squad = {
-        "faction": faction,
-        "pilots": context_pilots,
-        "obstacles": default_obstacles(catalog),
-    }
-    candidate_squad = {
-        "faction": faction,
-        "pilots": candidate_pilots,
-        "obstacles": default_obstacles(catalog),
-    }
-    baseline = validate_squad(base_squad, catalog)
-    candidate = validate_squad(candidate_squad, catalog)
-    baseline_keys = {_error_key(e) for e in baseline.get("errors") or []}
-    allowed = True
-    for err in candidate.get("errors") or []:
-        code = err.get("code")
-        if code in INCOMPLETE_CONTEXT_CODES:
-            continue
-        if _error_key(err) in baseline_keys:
-            continue
-        allowed = False
-        break
-    cache[sig] = allowed
-    return allowed
+def _context_key(context_pilots: list[dict[str, Any]], faction: str) -> tuple[Any, ...]:
+    return (
+        str(faction or ""),
+        tuple(
+            (
+                str(pilot.get("id") or ""),
+                str(pilot.get("ship") or ""),
+                tuple(
+                    (str(slot), tuple(str(u) for u in (uids or []) if u))
+                    for slot, uids in sorted((pilot.get("upgrades") or {}).items())
+                ),
+            )
+            for pilot in context_pilots
+        ),
+    )
 
 
 def _excluded_by_mode(card_set: frozenset[str], excluded: set[str], mode: str) -> bool:
@@ -165,7 +139,65 @@ def _excluded_by_mode(card_set: frozenset[str], excluded: set[str], mode: str) -
     return bool(card_set & excluded)
 
 
-def _candidate_from_record(
+def _build_candidate(
+    *,
+    pilot_xws: str,
+    upgrades: dict[str, list[str]],
+    loadout_spent: int,
+    adapted_for_points: bool,
+    signature: str,
+    source_signature: str,
+    stats: StatsCounts,
+    cfg: RecommenderConfig,
+) -> LoadoutCandidate:
+    ids = _flatten_ids(upgrades)
+    card_set = frozenset({pilot_xws, *ids})
+    stats_dict = stats.as_dict()
+    return LoadoutCandidate(
+        signature=signature,
+        source_signature=source_signature,
+        pilot_xws=pilot_xws,
+        upgrades=upgrades,
+        loadout_spent=loadout_spent,
+        adapted_for_points=adapted_for_points,
+        stats=stats,
+        score=score_stats(stats_dict, cfg),
+        upgrade_set=frozenset(ids),
+        card_set=card_set,
+        evidence=evidence_dict(stats_dict, cfg),
+    )
+
+
+def _legal_candidates_for_pilot(
+    pilot_xws: str,
+    records: tuple[LoadoutRecord, ...],
+    snapshot: RecommenderSnapshot,
+    catalog: dict[str, Any],
+    cfg: RecommenderConfig,
+) -> dict[str, LoadoutCandidate]:
+    key = (pilot_xws, config_fingerprint(cfg), id(catalog))
+    bucket = cache_bucket(snapshot, "loadout_legal", max_size=512)
+    mapping = bucket.get(key)
+    if mapping is None:
+        mapping = {}
+        for record in records:
+            if not record.fragment_legal:
+                continue
+            mapping[record.signature] = _build_candidate(
+                pilot_xws=pilot_xws,
+                upgrades=record.upgrades_dict(),
+                loadout_spent=record.loadout_spent,
+                adapted_for_points=False,
+                signature=record.signature,
+                source_signature=record.signature,
+                stats=record.stats,
+                cfg=cfg,
+            )
+        bucket[key] = mapping
+    return mapping
+
+
+def _refit_candidate(
     record: LoadoutRecord,
     pilot_xws: str,
     snapshot: RecommenderSnapshot,
@@ -174,46 +206,41 @@ def _candidate_from_record(
     forbidden: set[str],
     records_by_signature: dict[str, LoadoutRecord],
 ) -> LoadoutCandidate | None:
-    if record.fragment_legal:
-        upgrades = record.upgrades_dict()
-        spent = record.loadout_spent
-        adapted = False
-        signature = record.signature
-        source_signature = record.signature
-        stats = record.stats
-    else:
-        refit = refit_loadout(
-            pilot_xws,
-            record,
-            catalog,
-            snapshot,
-            exclude_cards=forbidden,
-            config=cfg,
-        )
-        if refit is None:
-            return None
-        upgrades = refit.upgrades
-        spent = refit.loadout_spent
-        adapted = True
-        signature = refit.signature
-        source_signature = record.signature
-        exact = records_by_signature.get(signature)
-        stats = exact.stats if exact is not None else record.stats
-    ids = _flatten_ids(upgrades)
-    card_set = frozenset({pilot_xws, *ids})
-    return LoadoutCandidate(
-        signature=signature,
-        source_signature=source_signature,
-        pilot_xws=pilot_xws,
-        upgrades=upgrades,
-        loadout_spent=spent,
-        adapted_for_points=adapted,
-        stats=stats,
-        score=score_stats(stats.as_dict(), cfg),
-        upgrade_set=frozenset(ids),
-        card_set=card_set,
-        evidence=evidence_dict(stats.as_dict(), cfg),
+    key = (
+        pilot_xws,
+        record.signature,
+        tuple(sorted(forbidden)),
+        config_fingerprint(cfg),
+        id(catalog),
     )
+    bucket = cache_bucket(snapshot, "loadout_refit", max_size=100000)
+    if key in bucket:
+        return bucket[key]
+    refit = refit_loadout(
+        pilot_xws,
+        record,
+        catalog,
+        snapshot,
+        exclude_cards=forbidden,
+        config=cfg,
+    )
+    if refit is None:
+        bucket[key] = None
+        return None
+    exact = records_by_signature.get(refit.signature)
+    stats = exact.stats if exact is not None else record.stats
+    candidate = _build_candidate(
+        pilot_xws=pilot_xws,
+        upgrades=refit.upgrades,
+        loadout_spent=refit.loadout_spent,
+        adapted_for_points=True,
+        signature=refit.signature,
+        source_signature=record.signature,
+        stats=stats,
+        cfg=cfg,
+    )
+    bucket[key] = candidate
+    return candidate
 
 
 def _standard_loadout_candidate(
@@ -233,8 +260,14 @@ def _standard_loadout_candidate(
         grouped.setdefault(slot_key, []).append(str(uid))
     ids = _flatten_ids(grouped)
     signature = loadout_signature(pilot_xws, grouped)
+    records = snapshot.loadouts_by_pilot.get(pilot_xws, ())
     existing = next(
-        (r for r in snapshot.loadouts_by_pilot.get(pilot_xws, ()) if r.signature == signature),
+        (
+            r
+            for r in records
+            if r.signature == signature
+            or (r.fragment_legal and not r.upgrade_ids)
+        ),
         None,
     )
     stats = existing.stats if existing is not None else StatsCounts()
@@ -265,7 +298,7 @@ def recommend_loadouts(
     validate_source_request(request)
     cfg = config or get_config()
     catalog = catalog or get_catalog()
-    resolver = CardResolver(catalog)
+    resolver = get_card_resolver(catalog)
     pilot_xws = resolver.resolve_pilot(request.pilot_xws)
     if not pilot_xws or pilot_xws not in (catalog.get("pilots") or {}):
         raise RecommenderError(400, "unknown_pilot", f"Unknown Standard pilot: {request.pilot_xws}")
@@ -295,6 +328,56 @@ def recommend_loadouts(
         catalog,
     )
     context_pilots, context_faction = context if context is not None else ([], pilot_faction)
+    context_key = _context_key(context_pilots, context_faction) if context_pilots else None
+    context_allows_cache = cache_bucket(snapshot, "context_allows", max_size=200000)
+    context_baseline_cache = cache_bucket(snapshot, "context_baseline", max_size=4096)
+    context_obstacles = default_obstacles(catalog) if context_pilots else []
+
+    def context_allows(upgrades: dict[str, list[str]], sig: str) -> bool:
+        if not context_pilots:
+            return True
+        cache_key = (context_key, pilot_xws, sig)
+        cached = context_allows_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        baseline_keys = context_baseline_cache.get(context_key)
+        if baseline_keys is None:
+            baseline = validate_squad(
+                {
+                    "faction": context_faction,
+                    "pilots": context_pilots,
+                    "obstacles": context_obstacles,
+                },
+                catalog,
+            )
+            baseline_keys = frozenset(
+                _error_key(e) for e in baseline.get("errors") or []
+            )
+            context_baseline_cache[context_key] = baseline_keys
+        candidate_squad = {
+            "faction": context_faction,
+            "pilots": list(context_pilots)
+            + [
+                {
+                    "id": pilot_xws,
+                    "ship": str(pilot_card.get("ship") or ""),
+                    "upgrades": upgrades,
+                }
+            ],
+            "obstacles": context_obstacles,
+        }
+        candidate = validate_squad(candidate_squad, catalog)
+        allowed = True
+        for err in candidate.get("errors") or []:
+            code = err.get("code")
+            if code in INCOMPLETE_CONTEXT_CODES:
+                continue
+            if _error_key(err) in baseline_keys:
+                continue
+            allowed = False
+            break
+        context_allows_cache[cache_key] = allowed
+        return allowed
 
     excluded = set(normalize_card_refs(request.exclude_cards, catalog))
     exclude_mode = request.exclude_mode or "any"
@@ -308,21 +391,28 @@ def recommend_loadouts(
     records = snapshot.loadouts_by_pilot.get(pilot_xws, ())
     records_by_signature = {r.signature: r for r in records}
     candidates_by_signature: dict[str, LoadoutCandidate] = {}
-    context_cache: dict[str, bool] = {}
 
     if include_meta:
         if pilot_card.get("is_standard_loadout"):
-            candidate = _standard_loadout_candidate(pilot_xws, pilot_card, snapshot, catalog, cfg)
-            if candidate.signature not in exclude_signatures and not _excluded_by_mode(
-                candidate.card_set, excluded, exclude_mode
+            fixed_candidate = _standard_loadout_candidate(
+                pilot_xws, pilot_card, snapshot, catalog, cfg
+            )
+            if fixed_candidate.signature not in exclude_signatures and not _excluded_by_mode(
+                fixed_candidate.card_set, excluded, exclude_mode
             ):
-                candidates_by_signature[candidate.signature] = candidate
-        else:
+                candidates_by_signature[fixed_candidate.signature] = fixed_candidate
+            # Historical Standard Loadout rows whose fixed set drifted or that
+            # carried extra illegal upgrades are rescued by the refitter and
+            # reported with adapted_for_points=true.
             for record in records:
+                if record.fragment_legal and not record.upgrade_ids:
+                    continue
+                if record.fragment_legal and record.signature == fixed_candidate.signature:
+                    continue
                 record_card_set = frozenset({pilot_xws, *record.upgrade_ids})
                 if _excluded_by_mode(record_card_set, excluded, exclude_mode):
                     continue
-                candidate = _candidate_from_record(
+                candidate = _refit_candidate(
                     record,
                     pilot_xws,
                     snapshot,
@@ -337,15 +427,43 @@ def recommend_loadouts(
                     continue
                 if _excluded_by_mode(candidate.card_set, excluded, exclude_mode):
                     continue
-                if not _context_allows(
-                    pilot_xws,
-                    pilot_card,
-                    candidate.upgrades,
-                    context_pilots,
-                    context_faction,
-                    catalog,
-                    context_cache,
+                if not context_allows(candidate.upgrades, candidate.signature):
+                    continue
+                existing = candidates_by_signature.get(candidate.signature)
+                if existing is None or candidate.score > existing.score or (
+                    candidate.score == existing.score
+                    and candidate.stats.games > existing.stats.games
                 ):
+                    candidates_by_signature[candidate.signature] = candidate
+        else:
+            legal_candidates = _legal_candidates_for_pilot(
+                pilot_xws, records, snapshot, catalog, cfg
+            )
+            for record in records:
+                record_card_set = frozenset({pilot_xws, *record.upgrade_ids})
+                if _excluded_by_mode(record_card_set, excluded, exclude_mode):
+                    continue
+                if record.fragment_legal:
+                    candidate = legal_candidates.get(record.signature)
+                    if candidate is None:
+                        continue
+                else:
+                    candidate = _refit_candidate(
+                        record,
+                        pilot_xws,
+                        snapshot,
+                        catalog,
+                        cfg,
+                        forbidden,
+                        records_by_signature,
+                    )
+                    if candidate is None:
+                        continue
+                if candidate.signature in exclude_signatures:
+                    continue
+                if _excluded_by_mode(candidate.card_set, excluded, exclude_mode):
+                    continue
+                if not context_allows(candidate.upgrades, candidate.signature):
                     continue
                 existing = candidates_by_signature.get(candidate.signature)
                 if existing is None or candidate.score > existing.score or (
@@ -366,15 +484,7 @@ def recommend_loadouts(
             card_set = frozenset({pilot_xws, *ids})
             if _excluded_by_mode(card_set, excluded, exclude_mode):
                 continue
-            if not _context_allows(
-                pilot_xws,
-                pilot_card,
-                upgrades,
-                context_pilots,
-                context_faction,
-                catalog,
-                context_cache,
-            ):
+            if not context_allows(upgrades, entry.signature):
                 continue
             existing = candidates_by_signature.get(entry.signature)
             if existing is not None and source_filter != "neural_v2":

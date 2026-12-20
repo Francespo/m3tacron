@@ -97,6 +97,12 @@ def get_config() -> RecommenderConfig:
     )
 
 
+def config_fingerprint(cfg: RecommenderConfig | None = None) -> tuple:
+    """Hashable key for per-snapshot derived caches sensitive to config."""
+    cfg = cfg or get_config()
+    return tuple(getattr(cfg, name) for name in cfg.__dataclass_fields__)
+
+
 def config_to_dict(cfg: RecommenderConfig | None = None) -> dict:
     cfg = cfg or get_config()
     return {

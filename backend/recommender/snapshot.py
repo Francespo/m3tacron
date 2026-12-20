@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import pickle
 import threading
 import time
 from dataclasses import dataclass, field
@@ -27,11 +28,11 @@ from ..models import List as ListModel
 from ..models import PlayerStanding, Tournament
 from ..utils.list_keys import coerce_list_json
 from .canonicalize import (
-    CardResolver,
     canonical_config_key,
     canonical_squad_key,
     canonical_upgrade_ids,
     canonicalize_historical_list,
+    get_card_resolver,
     loadout_signature,
     squad_card_set,
     squad_pilot_set,
@@ -191,10 +192,34 @@ class RecommenderSnapshot:
     pilot_configs: dict[str, PilotConfigIndex]
     global_upgrade_prior: dict[str, float]
     diagnostics: dict[str, Any]
+    # Process-local derived caches (scores, validation, refits, xws).  The
+    # snapshot is immutable, so values keyed by config fingerprint can be
+    # reused across requests.  Never used for correctness, only speed.
+    caches: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def version_key(self) -> str:
         return snapshot_key_from_meta(self.meta)
+
+
+def estimate_snapshot_bytes(snapshot: "RecommenderSnapshot") -> int:
+    """Return the pickled snapshot size in bytes (for warm diagnostics)."""
+    try:
+        return len(pickle.dumps(snapshot))
+    except Exception:
+        return 0
+
+
+def cache_bucket(snapshot: "RecommenderSnapshot", name: str, max_size: int = 50000) -> dict:
+    """Return a mutable per-snapshot cache dict, bounded to avoid leaks."""
+    caches = snapshot.caches
+    bucket = caches.get(name)
+    if bucket is None:
+        bucket = {}
+        caches[name] = bucket
+    elif len(bucket) > max_size:
+        bucket.clear()
+    return bucket
 
 
 def snapshot_key_from_meta(meta: SnapshotMeta) -> str:
@@ -313,7 +338,7 @@ def build_snapshot(
     as_of_date = _as_date(as_of)
     cutoff_date = as_of_date - timedelta(days=cfg.recency_days)
     date_from = date.fromisoformat(cfg.pool_date_from)
-    resolver = CardResolver(catalog)
+    resolver = get_card_resolver(catalog)
 
     diagnostics: dict[str, Any] = {
         "submissions_total": 0,

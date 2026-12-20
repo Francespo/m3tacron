@@ -11,16 +11,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from .canonicalize import (
-    CardResolver,
+    get_card_resolver,
     normalize_card_refs,
     normalize_faction,
 )
-from .config import RecommenderConfig, get_config
+from .config import RecommenderConfig, config_fingerprint, get_config
 from .errors import RecommenderError, validate_source_request
 from .legality import get_catalog, points_revision, squad_to_xws
 from .schemas import ListProposal, ListsRequest, ListsResponse
 from .scoring import evidence_dict, score_stats, zero_evidence
-from .snapshot import RecommenderSnapshot, SquadRecord, StatsCounts, get_snapshot
+from .snapshot import RecommenderSnapshot, SquadRecord, StatsCounts, cache_bucket, get_snapshot
 
 
 @dataclass
@@ -50,12 +50,14 @@ class ListCandidate:
             "pilots": self.record.pilots_as_dicts(),
             "obstacles": list(self.record.obstacles),
         }
-        return squad_to_xws(normalized, catalog)
+        self.xws = squad_to_xws(normalized, catalog)
+        return self.xws
 
     def build_evidence(self, cfg: RecommenderConfig) -> dict[str, Any]:
         if self.evidence is not None:
             return self.evidence
-        return evidence_dict(self.stats.as_dict(), cfg)
+        self.evidence = evidence_dict(self.stats.as_dict(), cfg)
+        return self.evidence
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,7 @@ def normalize_list_filters(
     request: ListsRequest,
     catalog: dict[str, Any],
 ) -> NormalizedListFilters:
-    resolver = CardResolver(catalog)
+    resolver = get_card_resolver(catalog)
     faction: str | None = None
     if request.faction is not None and str(request.faction).strip():
         faction = normalize_faction(request.faction)
@@ -164,7 +166,23 @@ def _candidate_from_squad(
         stats=squad.stats,
         score=score_stats(stats_dict, cfg),
         record=squad,
+        evidence=evidence_dict(stats_dict, cfg),
     )
+
+
+def _meta_list_candidates(
+    snapshot: RecommenderSnapshot,
+    cfg: RecommenderConfig,
+) -> list[ListCandidate]:
+    """Pre-scored, pre-sorted meta candidates cached on the snapshot."""
+    key = config_fingerprint(cfg)
+    bucket = cache_bucket(snapshot, "list_candidates", max_size=8)
+    cached = bucket.get(key)
+    if cached is None:
+        cached = [_candidate_from_squad(squad, cfg) for squad in snapshot.squads]
+        cached.sort(key=rank_key)
+        bucket[key] = cached
+    return cached
 
 
 def rank_key(candidate: ListCandidate) -> tuple[Any, ...]:
@@ -234,20 +252,23 @@ def recommend_lists(
 
     candidates: list[ListCandidate] = []
     if include_meta:
-        for squad in snapshot.squads:
-            candidate = _candidate_from_squad(squad, cfg)
+        for candidate in _meta_list_candidates(snapshot, cfg):
             if candidate_matches_filters(candidate, filters):
                 candidates.append(candidate)
 
     if include_neural and neural_provider is not None:
         meta_signatures = {c.signature for c in candidates} if source_filter != "neural_v2" else set()
+        neural_added: list[ListCandidate] = []
         for candidate in _neural_list_candidates(request, snapshot, catalog, cfg, neural_provider):
             if source_filter != "neural_v2" and candidate.signature in meta_signatures:
                 continue
             if candidate_matches_filters(candidate, filters):
-                candidates.append(candidate)
-
-    candidates.sort(key=rank_key)
+                neural_added.append(candidate)
+        if neural_added:
+            candidates.extend(neural_added)
+            candidates.sort(key=rank_key)
+    elif not include_meta:
+        candidates.sort(key=rank_key)
     total = len(candidates)
     page = candidates[int(request.offset) : int(request.offset) + int(request.limit)]
 

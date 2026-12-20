@@ -155,7 +155,7 @@ _warm_state: dict = {
     "detail_snapshots": {},        # {ds: {elapsed_s, pilots, upgrades}}
     "endpoints": {"ok": 0, "fail": 0, "elapsed_s": None, "items": []},  # last _probe_warm_endpoints
     "ship_details": {"ok": 0, "fail": 0, "elapsed_s": None, "total_urls": 0, "workers": None},
-    "recommender": {},             # {elapsed_s, squads, loadouts, snapshot_version, error?}
+    "recommender": {},             # {elapsed_s, squads, loadouts, configs, bytes, snapshot_version, built_at, error?}
     "history": [],                 # last 5 warm runs (for debugging)
 }
 
@@ -280,7 +280,7 @@ def _warm_recommender_snapshot(force_refresh: bool = False, data_version: str | 
     """Eagerly build/restore the recommender snapshot for the current version."""
     import time as _t
     from datetime import datetime, timezone
-    from .recommender.snapshot import warm_snapshot
+    from .recommender.snapshot import estimate_snapshot_bytes, warm_snapshot
 
     t0 = _t.time()
     try:
@@ -291,6 +291,7 @@ def _warm_recommender_snapshot(force_refresh: bool = False, data_version: str | 
             "squads": len(snap.squads),
             "loadouts": sum(len(v) for v in snap.loadouts_by_pilot.values()),
             "configs": len(snap.loadouts_by_pilot),
+            "bytes": estimate_snapshot_bytes(snap),
             "snapshot_version": snap.version_key,
             "built_at": snap.meta.built_at,
             "at": datetime.now(timezone.utc).isoformat(),

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 # Canonical display names used in the builder catalog. XWA data uses "Payload"
 # on pilot upgrade bars while upgrade cards still list the older "Device" name,
@@ -64,24 +65,31 @@ SLOT_XWS_KEYS: dict[str, str] = {
 }
 
 
+@lru_cache(maxsize=8192)
 def _compact_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", str(value or "").strip().lower())
 
 
+_CANONICAL_SLOT_VALUES = frozenset(_CANONICAL_SLOTS.values())
+_COMPACT_SLOT_LOOKUP = {_compact_key(key): canonical for key, canonical in _CANONICAL_SLOTS.items()}
+
+
+@lru_cache(maxsize=2048)
 def canonical_slot(slot: str | None) -> str:
     """Return the canonical display slot name for an XWS/data slot value."""
     if not slot:
         return ""
     raw = str(slot).strip()
-    if raw in _CANONICAL_SLOTS.values():
+    if raw in _CANONICAL_SLOT_VALUES:
         return raw
     compact = _compact_key(raw)
-    for key, canonical in _CANONICAL_SLOTS.items():
-        if _compact_key(key) == compact:
-            return canonical
+    canonical = _COMPACT_SLOT_LOOKUP.get(compact)
+    if canonical is not None:
+        return canonical
     return raw[:1].upper() + raw[1:] if raw else ""
 
 
+@lru_cache(maxsize=2048)
 def slot_xws_key(slot: str | None) -> str:
     """Return the canonical XWS upgrades-map key for a slot."""
     canonical = canonical_slot(slot)
@@ -90,6 +98,7 @@ def slot_xws_key(slot: str | None) -> str:
     return _compact_key(canonical) or "unknown"
 
 
+@lru_cache(maxsize=2048)
 def slot_lookup_key(slot: str | None) -> str:
     """Normalized comparison key for tolerant import/restriction checks."""
     return _compact_key(canonical_slot(slot))

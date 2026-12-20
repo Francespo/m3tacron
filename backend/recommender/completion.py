@@ -22,7 +22,7 @@ from .canonicalize import (
     normalize_faction,
     squad_signature,
 )
-from .config import RecommenderConfig, get_config
+from .config import RecommenderConfig, config_fingerprint, get_config
 from .errors import RecommenderError, validate_source_request
 from .legality import (
     default_obstacles,
@@ -43,7 +43,7 @@ from .schemas import (
     CompletionProposal,
 )
 from .scoring import evidence_dict, score_stats, zero_evidence
-from .snapshot import PilotLoadout, RecommenderSnapshot, StatsCounts, get_snapshot
+from .snapshot import PilotLoadout, RecommenderSnapshot, StatsCounts, cache_bucket, get_snapshot
 
 IGNORED_PARTIAL_CODES = {"min_ships", "min_points"}
 
@@ -363,6 +363,25 @@ class _MetaCandidate:
     score: float
     added_count: int
     preferred: bool
+    xws_input: dict[str, Any] | None = None
+
+
+def _materialize_proposals(chosen: list[_MetaCandidate], catalog: dict[str, Any]) -> None:
+    """Build XWS only for proposals that actually made the response page."""
+    for candidate in chosen:
+        if candidate.xws_input is not None:
+            candidate.proposal.xws = squad_to_xws(candidate.xws_input, catalog)
+
+
+@dataclass
+class _HistoricalFinal:
+    squad_idx: int
+    full_pilots: list[dict[str, Any]]
+    matches: list[tuple[int, int]]
+    signature: str
+    added_count: int
+    preferred: bool
+    score: float
 
 
 def _historical_candidates(
@@ -373,83 +392,148 @@ def _historical_candidates(
     cfg: RecommenderConfig,
     excluded: frozenset[str],
     exclude_mode: str,
+    *,
+    max_results: int | None = None,
 ) -> list[_MetaCandidate]:
-    partial_pilots = partial.pilots
-    distinct_pids = {p["id"] for p in partial_pilots}
-    if distinct_pids:
-        candidate_indices: set[int] | None = None
-        for pid in sorted(distinct_pids):
-            postings = snapshot.squads_by_pilot.get(pid)
-            if not postings:
-                return []
-            postings_set = set(postings)
-            candidate_indices = postings_set if candidate_indices is None else (candidate_indices & postings_set)
+    partial_key = _fast_squad_key(partial.faction, partial.obstacles, partial.pilots)
+    cache_key = (
+        partial_key,
+        bool(partial.obstacles_defaulted),
+        int(request.max_points),
+        tuple(sorted(excluded)),
+        str(exclude_mode),
+        config_fingerprint(cfg),
+        id(catalog),
+    )
+    ranked_bucket = cache_bucket(snapshot, "historical_finals", max_size=64)
+    ranked = ranked_bucket.get(cache_key)
+    if ranked is None:
+        partial_pilots = partial.pilots
+        distinct_pids = {p["id"] for p in partial_pilots}
+        if distinct_pids:
+            candidate_indices: set[int] | None = None
+            for pid in sorted(distinct_pids):
+                postings = snapshot.squads_by_pilot.get(pid)
+                if not postings:
+                    candidate_indices = set()
+                    break
+                postings_set = set(postings)
+                candidate_indices = postings_set if candidate_indices is None else (candidate_indices & postings_set)
+                if not candidate_indices:
+                    break
+        else:
+            candidate_indices = None
+
+        if candidate_indices is not None and not candidate_indices:
+            ranked = []
+        else:
+            faction_indices = set(snapshot.squads_by_faction.get(partial.faction, ()))
+            if candidate_indices is None:
+                candidate_indices = faction_indices
+            else:
+                candidate_indices &= faction_indices
             if not candidate_indices:
-                return []
-    else:
-        candidate_indices = None
+                ranked = []
+            else:
+                matches_bucket = cache_bucket(snapshot, "match_occurrences", max_size=200000)
+                summary_bucket = cache_bucket(snapshot, "delta_summary", max_size=200000)
+                signature_bucket = cache_bucket(snapshot, "squad_signature", max_size=200000)
+                out_finals: list[_HistoricalFinal] = []
+                for idx in sorted(candidate_indices)[: max(1, cfg.complete_max_candidates * 10)]:
+                    squad = snapshot.squads[idx]
+                    if squad.faction != partial.faction:
+                        continue
+                    if not (46 <= int(squad.points) <= int(request.max_points)):
+                        continue
+                    full_pilots = _full_pilots_from_record(squad)
+                    match_key = (partial_key, "hist", squad.signature)
+                    if match_key in matches_bucket:
+                        matches = matches_bucket[match_key]
+                    else:
+                        matches = match_occurrences(partial_pilots, full_pilots)
+                        matches_bucket[match_key] = matches
+                    if matches is None:
+                        continue
+                    summary = summary_bucket.get(match_key)
+                    if summary is None:
+                        added_count, added_cards = _delta_summary(partial_pilots, full_pilots, matches)
+                        summary = (added_count, added_cards)
+                        summary_bucket[match_key] = summary
+                    else:
+                        added_count, added_cards = summary
+                    if excluded_by_mode(added_cards, excluded, exclude_mode):
+                        continue
+                    output_obstacles = list(partial.obstacles if partial.obstacles else squad.obstacles)
+                    sig_key = ("hist", squad.signature, tuple(output_obstacles))
+                    signature = signature_bucket.get(sig_key)
+                    if signature is None:
+                        signature = squad_signature(squad.faction, output_obstacles, full_pilots)
+                        signature_bucket[sig_key] = signature
+                    score = score_stats(squad.stats.as_dict(), cfg)
+                    out_finals.append(
+                        _HistoricalFinal(
+                            squad_idx=idx,
+                            full_pilots=full_pilots,
+                            matches=matches,
+                            signature=signature,
+                            added_count=added_count,
+                            preferred=int(squad.points) >= cfg.complete_min_points,
+                            score=float(score),
+                        )
+                    )
+                out_finals.sort(
+                    key=lambda c: (-round(c.score, 12), c.added_count, c.signature)
+                )
+                ranked = out_finals
+        ranked_bucket[cache_key] = ranked
 
-    faction_indices = set(snapshot.squads_by_faction.get(partial.faction, ()))
-    if candidate_indices is None:
-        candidate_indices = faction_indices
-    else:
-        candidate_indices &= faction_indices
-    if not candidate_indices:
-        return []
-
+    preferred = [f for f in ranked if f.preferred]
+    fallback = [f for f in ranked if not f.preferred]
+    limit = int(max_results) if max_results is not None else 10**9
+    seen_signatures: set[str] = set()
     out: list[_MetaCandidate] = []
-    for idx in sorted(candidate_indices)[: max(1, cfg.complete_max_candidates * 10)]:
-        squad = snapshot.squads[idx]
-        if squad.faction != partial.faction:
+    for final in preferred + fallback:
+        if final.signature in seen_signatures:
             continue
-        if not (46 <= int(squad.points) <= int(request.max_points)):
-            continue
-        full_pilots = _full_pilots_from_record(squad)
-        matches = match_occurrences(partial_pilots, full_pilots)
-        if matches is None:
-            continue
+        seen_signatures.add(final.signature)
+        squad = snapshot.squads[final.squad_idx]
         delta = compute_added_delta(
-            partial_pilots,
-            full_pilots,
-            matches,
+            partial.pilots,
+            final.full_pilots,
+            final.matches,
             obstacles_defaulted=partial.obstacles_defaulted,
         )
-        added_cards = _added_card_set(delta)
-        if excluded_by_mode(added_cards, excluded, exclude_mode):
-            continue
-        score = score_stats(squad.stats.as_dict(), cfg)
-        evidence = evidence_dict(squad.stats.as_dict(), cfg)
+        stats_dict = squad.stats.as_dict()
+        score = score_stats(stats_dict, cfg)
+        evidence = evidence_dict(stats_dict, cfg)
         output_obstacles = list(partial.obstacles if partial.obstacles else squad.obstacles)
-        signature = squad_signature(squad.faction, output_obstacles, full_pilots)
-        xws = squad_to_xws(
-            {
-                "faction": squad.faction,
-                "name": "",
-                "pilots": full_pilots,
-                "obstacles": output_obstacles,
-            },
-            catalog,
-        )
+        xws_input = {
+            "faction": squad.faction,
+            "name": "",
+            "pilots": final.full_pilots,
+            "obstacles": output_obstacles,
+        }
         proposal = CompletionProposal(
-            signature=signature,
+            signature=final.signature,
             source="meta_v1",
-            xws=xws,
+            xws={},
             points=int(squad.points),
             added=delta,
             adapted_for_points=bool(partial.adapted_for_points),
             evidence=evidence,
             neural_meta=None,
         )
-        added_count = len(delta.pilots) + len(delta.upgrades)
         out.append(
             _MetaCandidate(
                 proposal=proposal,
-                score=float(score),
-                added_count=added_count,
-                preferred=int(squad.points) >= cfg.complete_min_points,
+                score=final.score,
+                added_count=final.added_count,
+                preferred=final.preferred,
+                xws_input=xws_input,
             )
         )
-    out.sort(key=lambda c: (-round(c.score, 12), c.added_count, c.proposal.signature))
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -463,6 +547,27 @@ def _standard_loadout_map(pilot_card: dict[str, Any], catalog: dict[str, Any]) -
         slot_key = slot_xws_key_for_upgrade(card)
         grouped.setdefault(slot_key, []).append(str(uid))
     return grouped
+
+
+def _ranked_loadouts(
+    pid: str,
+    snapshot: RecommenderSnapshot,
+    cfg: RecommenderConfig,
+) -> list[tuple[Any, float]]:
+    key = (pid, config_fingerprint(cfg))
+    bucket = cache_bucket(snapshot, "ranked_loadouts", max_size=1024)
+    cached = bucket.get(key)
+    if cached is None:
+        records = snapshot.loadouts_by_pilot.get(pid, ())
+        cached = sorted(
+            (
+                (record, float(score_stats(record.stats.as_dict(), cfg)))
+                for record in records
+            ),
+            key=lambda item: (-round(item[1], 12), item[0].signature),
+        )
+        bucket[key] = cached
+    return cached
 
 
 def _loadout_options_for_pilot(
@@ -484,9 +589,7 @@ def _loadout_options_for_pilot(
             options.append((fixed, 0.5, sig))
         return options
 
-    records = snapshot.loadouts_by_pilot.get(pid, ())
-    ranked = sorted(records, key=lambda r: (-score_stats(r.stats.as_dict(), cfg), r.signature))
-    for record in ranked:
+    for record, record_score in _ranked_loadouts(pid, snapshot, cfg):
         if not record.fragment_legal:
             continue
         if exclude_mode == "any" and excluded and set(record.upgrade_ids) & excluded:
@@ -494,10 +597,15 @@ def _loadout_options_for_pilot(
         if record.signature in seen:
             continue
         seen.add(record.signature)
-        options.append((record.upgrades_dict(), score_stats(record.stats.as_dict(), cfg), record.signature))
+        options.append((record.upgrades_dict(), record_score, record.signature))
         if len(options) >= 4:
             break
-    empty_ok = validate_fragment(pid, {}, catalog, faction=faction).get("legal")
+    empty_key = (pid, faction, id(catalog))
+    empty_bucket = cache_bucket(snapshot, "empty_fragment_legal", max_size=2048)
+    empty_ok = empty_bucket.get(empty_key)
+    if empty_ok is None:
+        empty_ok = bool(validate_fragment(pid, {}, catalog, faction=faction).get("legal"))
+        empty_bucket[empty_key] = empty_ok
     if empty_ok:
         sig = loadout_signature(pid, {})
         if sig not in seen:
@@ -510,16 +618,23 @@ def _pilot_score_map(
     snapshot: RecommenderSnapshot,
     cfg: RecommenderConfig,
 ) -> dict[str, float]:
+    key = (faction, config_fingerprint(cfg))
+    bucket = cache_bucket(snapshot, "pilot_score_map", max_size=32)
+    cached = bucket.get(key)
+    if cached is not None:
+        return cached
     stats_by_pilot: dict[str, StatsCounts] = {}
     for idx in snapshot.squads_by_faction.get(faction, ()):
         squad = snapshot.squads[idx]
         for pid in set(squad.pilot_ids):
             existing = stats_by_pilot.get(pid)
             stats_by_pilot[pid] = squad.stats if existing is None else existing + squad.stats
-    return {
+    result = {
         pid: float(score_stats(stats.as_dict(), cfg))
         for pid, stats in stats_by_pilot.items()
     }
+    bucket[key] = result
+    return result
 
 
 @dataclass
@@ -528,10 +643,102 @@ class _SynthesizedState:
     points: int
     pilot_score: float
     added_pilots: int
-    key: str
+    key: tuple[Any, ...]
 
 
-def _synthesized_candidates(
+def _fast_squad_key(
+    faction: str,
+    obstacles: list[str],
+    pilots: list[dict[str, Any]],
+) -> tuple[Any, ...]:
+    entries = []
+    for pilot in pilots:
+        upgrades = tuple(
+            sorted(
+                (str(slot), tuple(str(u) for u in (uids or []) if u))
+                for slot, uids in (pilot.get("upgrades") or {}).items()
+                if uids
+            )
+        )
+        entries.append((str(pilot.get("id") or ""), str(pilot.get("ship") or ""), upgrades))
+    entries.sort()
+    return (str(faction or ""), tuple(str(o) for o in obstacles), tuple(entries))
+
+
+def _validate_squad_cached(
+    snapshot: RecommenderSnapshot,
+    catalog: dict[str, Any],
+    squad: dict[str, Any],
+    key: tuple[Any, ...],
+) -> tuple[bool, tuple[str, ...]]:
+    """Cache ``(legal, non-ignored error codes)`` for synthesized squads."""
+    cache_key = (id(catalog), key)
+    bucket = cache_bucket(snapshot, "squad_validation", max_size=200000)
+    cached = bucket.get(cache_key)
+    if cached is not None:
+        return cached
+    validation = validate_squad(squad, catalog)
+    bad_codes = tuple(
+        sorted(
+            {
+                str(err.get("code") or "error")
+                for err in validation.get("errors") or []
+                if err.get("code") not in IGNORED_PARTIAL_CODES
+            }
+        )
+    )
+    result = (bool(validation.get("legal")), bad_codes)
+    bucket[cache_key] = result
+    return result
+
+
+@dataclass
+class _SynthFinal:
+    state: _SynthesizedState
+    full_pilots: list[dict[str, Any]]
+    matches: list[tuple[int, int]]
+    signature: str
+    added_count: int
+    preferred: bool
+    average_score: float
+
+
+def _delta_summary(
+    partial_pilots: list[dict[str, Any]],
+    full_pilots: list[dict[str, Any]],
+    matches: list[tuple[int, int]],
+) -> tuple[int, frozenset[str]]:
+    """Lightweight delta count/card-set without building Pydantic models."""
+    matched_full = {full_idx for _partial_idx, full_idx in matches}
+    added_pilot_ids = [
+        str(full.get("id") or "")
+        for idx, full in enumerate(full_pilots)
+        if idx not in matched_full
+    ]
+    match_by_full = {full_idx: partial_idx for partial_idx, full_idx in matches}
+    added_cards: set[str] = {pid for pid in added_pilot_ids if pid}
+    added_upgrades = 0
+    for full_idx, full in enumerate(full_pilots):
+        partial_idx = match_by_full.get(full_idx)
+        remaining: Counter[tuple[str, str]] = Counter()
+        if partial_idx is not None:
+            partial = partial_pilots[partial_idx]
+            for slot, uids in (partial.get("upgrades") or {}).items():
+                for uid in uids or []:
+                    remaining[(str(slot), str(uid))] += 1
+        for slot in sorted((full.get("upgrades") or {}).keys()):
+            for uid in (full.get("upgrades") or {}).get(slot) or []:
+                key = (str(slot), str(uid))
+                if remaining[key] > 0:
+                    remaining[key] -= 1
+                else:
+                    added_upgrades += 1
+                    if uid:
+                        added_cards.add(str(uid))
+    return len(added_pilot_ids) + added_upgrades, frozenset(added_cards)
+
+
+def _compute_synthesized_finals(
     partial: PartialState,
     request: CompleteRequest,
     snapshot: RecommenderSnapshot,
@@ -539,9 +746,8 @@ def _synthesized_candidates(
     cfg: RecommenderConfig,
     excluded: frozenset[str],
     exclude_mode: str,
-) -> list[_MetaCandidate]:
-    if int(request.max_points) < 46:
-        return []
+    partial_key: tuple[Any, ...],
+) -> list[_SynthFinal]:
     pilots_catalog = catalog.get("pilots") or {}
     pilot_scores = _pilot_score_map(partial.faction, snapshot, cfg)
     base_pilot_score = sum(float(pilot_scores.get(p["id"], 0.5)) for p in partial.pilots)
@@ -555,7 +761,7 @@ def _synthesized_candidates(
         if not pinned:
             continue
         alternatives: list[tuple[float, str, dict[str, list[str]]]] = []
-        for record in snapshot.loadouts_by_pilot.get(pid, ()):
+        for record, record_score in _ranked_loadouts(pid, snapshot, cfg):
             if not record.fragment_legal:
                 continue
             if not (pinned <= Counter(record.upgrade_ids)):
@@ -566,8 +772,7 @@ def _synthesized_candidates(
             added_upgrades = frozenset(set(record.upgrade_ids) - set(pinned.elements()))
             if excluded_by_mode(added_upgrades, excluded, exclude_mode):
                 continue
-            alternatives.append((score_stats(record.stats.as_dict(), cfg), record.signature, upgrades))
-        alternatives.sort(key=lambda item: (-round(item[0], 12), item[1]))
+            alternatives.append((record_score, record.signature, upgrades))
         for _score, _sig, upgrades in alternatives[:2]:
             variant = [dict(p, upgrades={s: list(u) for s, u in p["upgrades"].items()}) for p in partial.pilots]
             variant[idx] = {"id": pid, "ship": pilot["ship"], "upgrades": upgrades}
@@ -592,22 +797,24 @@ def _synthesized_candidates(
     candidate_options.sort(key=lambda item: (-round(item[0], 12), item[1]))
     candidate_options = candidate_options[:24]
 
-    def make_key(pilots: list[dict[str, Any]]) -> str:
-        return canonical_squad_key(partial.faction, partial.obstacles, pilots)
+    def make_key(pilots: list[dict[str, Any]]) -> tuple[Any, ...]:
+        return _fast_squad_key(partial.faction, partial.obstacles, pilots)
 
-    finals: dict[str, _SynthesizedState] = {}
-    beam: dict[str, _SynthesizedState] = {}
+    finals: dict[tuple[Any, ...], _SynthesizedState] = {}
+    beam: dict[tuple[Any, ...], _SynthesizedState] = {}
 
     def maybe_record(state: _SynthesizedState) -> None:
         if len(state.pilots) < 3:
             return
         if not (46 <= state.points <= int(request.max_points)):
             return
-        validation = validate_squad(
-            {"faction": partial.faction, "pilots": state.pilots, "obstacles": partial.obstacles},
+        legal, _bad = _validate_squad_cached(
+            snapshot,
             catalog,
+            {"faction": partial.faction, "pilots": state.pilots, "obstacles": partial.obstacles},
+            state.key,
         )
-        if not validation.get("legal"):
+        if not legal:
             return
         existing = finals.get(state.key)
         if existing is None or (-round(state.pilot_score, 12), state.added_pilots, state.key) > (
@@ -636,7 +843,7 @@ def _synthesized_candidates(
     expansions = 0
     max_expansions = 2500
     while beam and expansions < max_expansions:
-        next_beam: dict[str, _SynthesizedState] = {}
+        next_beam: dict[tuple[Any, ...], _SynthesizedState] = {}
         progressed = False
         for state in sorted(beam.values(), key=lambda s: (-round(s.pilot_score, 12), s.added_pilots, s.key)):
             if len(state.pilots) >= 8:
@@ -650,21 +857,29 @@ def _synthesized_candidates(
                 if state.points + cost > int(request.max_points):
                     continue
                 chosen = None
+                chosen_key: tuple[Any, ...] | None = None
                 for upgrades, _loadout_score, _sig in loadout_options[:4]:
                     new_pilots = state.pilots + [{"id": pid, "ship": ship, "upgrades": upgrades}]
-                    validation = validate_squad(
-                        {"faction": partial.faction, "pilots": new_pilots, "obstacles": partial.obstacles},
+                    key = make_key(new_pilots)
+                    _legal, bad_codes = _validate_squad_cached(
+                        snapshot,
                         catalog,
+                        {
+                            "faction": partial.faction,
+                            "pilots": new_pilots,
+                            "obstacles": partial.obstacles,
+                        },
+                        key,
                     )
-                    bad = [e for e in validation.get("errors") or [] if e.get("code") not in IGNORED_PARTIAL_CODES]
-                    if bad:
+                    if bad_codes:
                         continue
                     chosen = new_pilots
+                    chosen_key = key
                     break
-                if chosen is None:
+                if chosen is None or chosen_key is None:
                     continue
                 progressed = True
-                key = make_key(chosen)
+                key = chosen_key
                 candidate_state = _SynthesizedState(
                     pilots=chosen,
                     points=state.points + cost,
@@ -690,64 +905,126 @@ def _synthesized_candidates(
         )
         beam = {s.key: s for s in ordered[:beam_width]}
 
-    out: list[_MetaCandidate] = []
+    signature_bucket = cache_bucket(snapshot, "squad_signature", max_size=200000)
+    matches_bucket = cache_bucket(snapshot, "match_occurrences", max_size=200000)
+    summary_bucket = cache_bucket(snapshot, "delta_summary", max_size=200000)
+    out: list[_SynthFinal] = []
     for state in finals.values():
         full_pilots = state.pilots
-        matches = match_occurrences(partial.pilots, full_pilots)
+        match_key = (partial_key, state.key)
+        if match_key in matches_bucket:
+            matches = matches_bucket[match_key]
+        else:
+            matches = match_occurrences(partial.pilots, full_pilots)
+            matches_bucket[match_key] = matches
         if matches is None:
+            continue
+        summary = summary_bucket.get(match_key)
+        if summary is None:
+            added_count, added_cards = _delta_summary(partial.pilots, full_pilots, matches)
+            summary = (added_count, added_cards)
+            summary_bucket[match_key] = summary
+        else:
+            added_count, added_cards = summary
+        if excluded_by_mode(added_cards, excluded, exclude_mode):
+            continue
+        signature = signature_bucket.get(state.key)
+        if signature is None:
+            signature = squad_signature(partial.faction, partial.obstacles, full_pilots)
+            signature_bucket[state.key] = signature
+        average_score = float(state.pilot_score) / max(1, len(full_pilots))
+        out.append(
+            _SynthFinal(
+                state=state,
+                full_pilots=full_pilots,
+                matches=matches,
+                signature=signature,
+                added_count=added_count,
+                preferred=int(state.points) >= cfg.complete_min_points,
+                average_score=average_score,
+            )
+        )
+    out.sort(key=lambda c: (-round(c.average_score, 12), c.added_count, c.signature))
+    return out
+
+
+def _synthesized_candidates(
+    partial: PartialState,
+    request: CompleteRequest,
+    snapshot: RecommenderSnapshot,
+    catalog: dict[str, Any],
+    cfg: RecommenderConfig,
+    excluded: frozenset[str],
+    exclude_mode: str,
+    *,
+    existing_signatures: set[str] | None = None,
+    max_results: int | None = None,
+) -> list[_MetaCandidate]:
+    if int(request.max_points) < 46:
+        return []
+    partial_key = _fast_squad_key(partial.faction, partial.obstacles, partial.pilots)
+    cache_key = (
+        partial_key,
+        int(request.max_points),
+        tuple(sorted(excluded)),
+        str(exclude_mode),
+        config_fingerprint(cfg),
+        id(catalog),
+    )
+    ranked_bucket = cache_bucket(snapshot, "synthesized_finals", max_size=64)
+    ranked = ranked_bucket.get(cache_key)
+    if ranked is None:
+        ranked = _compute_synthesized_finals(
+            partial, request, snapshot, catalog, cfg, excluded, exclude_mode, partial_key
+        )
+        ranked_bucket[cache_key] = ranked
+
+    existing = existing_signatures or set()
+    limit = int(max_results) if max_results is not None else 10**9
+    preferred = [f for f in ranked if f.preferred]
+    fallback = [f for f in ranked if not f.preferred]
+    out: list[_MetaCandidate] = []
+    for final in preferred + fallback:
+        if final.signature in existing:
             continue
         delta = compute_added_delta(
             partial.pilots,
-            full_pilots,
-            matches,
+            final.full_pilots,
+            final.matches,
             obstacles_defaulted=partial.obstacles_defaulted,
         )
-        added_cards = _added_card_set(delta)
-        if excluded_by_mode(added_cards, excluded, exclude_mode):
-            continue
-        signature = squad_signature(partial.faction, partial.obstacles, full_pilots)
-        snapshot_idx = snapshot.squad_by_signature.get(signature)
+        snapshot_idx = snapshot.squad_by_signature.get(final.signature)
         if snapshot_idx is not None:
-            stats = snapshot.squads[snapshot_idx].stats
-            evidence = evidence_dict(stats.as_dict(), cfg)
+            evidence = evidence_dict(snapshot.squads[snapshot_idx].stats.as_dict(), cfg)
         else:
             evidence = zero_evidence()
-        xws = squad_to_xws(
-            {
-                "faction": partial.faction,
-                "name": "",
-                "pilots": full_pilots,
-                "obstacles": list(partial.obstacles),
-            },
-            catalog,
-        )
+        xws_input = {
+            "faction": partial.faction,
+            "name": "",
+            "pilots": final.full_pilots,
+            "obstacles": list(partial.obstacles),
+        }
         proposal = CompletionProposal(
-            signature=signature,
+            signature=final.signature,
             source="meta_v1",
-            xws=xws,
-            points=int(state.points),
+            xws={},
+            points=int(final.state.points),
             added=delta,
             adapted_for_points=bool(partial.adapted_for_points),
             evidence=evidence,
             neural_meta=None,
         )
-        added_count = len(delta.pilots) + len(delta.upgrades)
-        average_score = float(state.pilot_score) / max(1, len(full_pilots))
         out.append(
             _MetaCandidate(
                 proposal=proposal,
-                score=average_score,
-                added_count=added_count,
-                preferred=int(state.points) >= cfg.complete_min_points,
+                score=final.average_score,
+                added_count=final.added_count,
+                preferred=final.preferred,
+                xws_input=xws_input,
             )
         )
-    out.sort(
-        key=lambda c: (
-            -round(c.score, 12),
-            c.added_count,
-            c.proposal.signature,
-        )
-    )
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -850,7 +1127,14 @@ def complete_squad(
     meta_candidates: list[_MetaCandidate] = []
     if include_meta:
         historical = _historical_candidates(
-            partial, request, snapshot, catalog, cfg, excluded, exclude_mode
+            partial,
+            request,
+            snapshot,
+            catalog,
+            cfg,
+            excluded,
+            exclude_mode,
+            max_results=int(request.count),
         )
         preferred = [c for c in historical if c.preferred]
         fallback = [c for c in historical if not c.preferred]
@@ -865,19 +1149,20 @@ def complete_squad(
                 break
         meta_candidates = selected
         if len(meta_candidates) < int(request.count):
-            synthesized = _synthesized_candidates(
-                partial, request, snapshot, catalog, cfg, excluded, exclude_mode
-            )
-            synth_preferred = [c for c in synthesized if c.preferred]
-            synth_fallback = [c for c in synthesized if not c.preferred]
+            needed = int(request.count) - len(meta_candidates)
             seen = {c.proposal.signature for c in meta_candidates}
-            for candidate in synth_preferred + synth_fallback:
-                if candidate.proposal.signature in seen:
-                    continue
-                seen.add(candidate.proposal.signature)
-                meta_candidates.append(candidate)
-                if len(meta_candidates) >= int(request.count):
-                    break
+            synthesized = _synthesized_candidates(
+                partial,
+                request,
+                snapshot,
+                catalog,
+                cfg,
+                excluded,
+                exclude_mode,
+                existing_signatures=seen,
+                max_results=needed,
+            )
+            meta_candidates.extend(synthesized[:needed])
 
     neural_candidates: list[_MetaCandidate] = []
     if include_neural and neural_provider is not None:
@@ -905,6 +1190,7 @@ def complete_squad(
     else:
         chosen = meta_candidates[: int(request.count)]
 
+    _materialize_proposals(chosen, catalog)
     return CompleteResponse(
         points_revision=points_revision(catalog),
         proposals=[c.proposal for c in chosen],

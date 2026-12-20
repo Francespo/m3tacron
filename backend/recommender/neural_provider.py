@@ -20,6 +20,7 @@ from ..build.codec import _normalize_upgrades_for_pilot
 from ..build.rules import _flatten_pilot_upgrades
 from .canonicalize import (
     CardResolver,
+    get_card_resolver,
     loadout_signature,
     normalize_faction,
     squad_card_set,
@@ -418,7 +419,7 @@ def _build_provider(
     if bundle_manifest and current_manifest and bundle_manifest != current_manifest:
         warnings.append("bundle manifest_hash differs from current catalog")
     model_version = str(bundle.get("model_version") or "unknown")
-    resolver = CardResolver(catalog)
+    resolver = get_card_resolver(catalog)
     loadouts = _parse_loadouts(bundle.get("loadouts"), resolver, catalog, model_version)
     lists = _parse_lists(bundle.get("lists"), resolver, catalog, model_version)
     completions = _parse_completions(bundle.get("completions"), resolver, catalog, model_version)
@@ -466,6 +467,11 @@ def get_neural_provider(
         if not isinstance(raw, dict):
             raise ValueError("bundle root must be a JSON object")
         provider = _build_provider(path, raw, catalog, cfg)
+        for warning in provider.warnings:
+            _warn_once(
+                (path, f"warn:{stat.st_mtime_ns}:{stat.st_size}:{warning}"),
+                f"Neural recommender bundle warning: {warning}",
+            )
     except Exception as exc:
         _warn_once(
             (path, f"{stat.st_mtime_ns}:{stat.st_size}"),

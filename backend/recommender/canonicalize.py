@@ -12,7 +12,9 @@ import difflib
 import hashlib
 import json
 import re
+import threading
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 from urllib.parse import unquote_plus
 
@@ -30,8 +32,13 @@ from ..utils.xwing_data.upgrades import canonical_upgrade_xws
 from .legality import default_obstacles, get_catalog
 
 
+@lru_cache(maxsize=8192)
+def _norm_str(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
 def _norm(value: Any) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+    return _norm_str(str(value or ""))
 
 
 def _split_variants(value: str) -> list[str]:
@@ -217,6 +224,31 @@ class CardResolver:
         return value.lower() if value else ""
 
 
+_resolver_lock = threading.Lock()
+_resolver_cache: dict[int, tuple[dict[str, Any], "CardResolver"]] = {}
+
+
+def get_card_resolver(catalog: dict[str, Any]) -> CardResolver:
+    """Return a cached ``CardResolver`` for an immutable catalog mapping.
+
+    The catalog is normally a process-wide singleton, so rebuilding alias maps
+    on every request is wasted work.  The cache keeps a strong reference to the
+    catalog to prevent ``id()`` reuse; it is capped so test-created catalogs do
+    not accumulate.
+    """
+    key = id(catalog)
+    with _resolver_lock:
+        cached = _resolver_cache.get(key)
+        if cached is not None and cached[0] is catalog:
+            return cached[1]
+    resolver = CardResolver(catalog)
+    with _resolver_lock:
+        if len(_resolver_cache) >= 16:
+            _resolver_cache.clear()
+        _resolver_cache[key] = (catalog, resolver)
+    return resolver
+
+
 @dataclass
 class CanonicalListRecord:
     faction: str
@@ -256,7 +288,7 @@ def canonicalize_historical_list(
     if not isinstance(raw, dict):
         return None
     catalog = catalog or get_catalog()
-    resolver = resolver or CardResolver(catalog)
+    resolver = resolver or get_card_resolver(catalog)
     raw_pilots = raw.get("pilots")
     if not isinstance(raw_pilots, list) or not raw_pilots:
         return None
@@ -495,7 +527,7 @@ def squad_ship_set(pilots: list[dict[str, Any]]) -> frozenset[str]:
 def normalize_card_refs(values: list[str], catalog: dict[str, Any] | None = None) -> list[str]:
     """Canonicalize a list of pilot/upgrade ids; unknown ids stay as given."""
     catalog = catalog or get_catalog()
-    resolver = CardResolver(catalog)
+    resolver = get_card_resolver(catalog)
     out: list[str] = []
     seen: set[str] = set()
     for raw in values or []:
