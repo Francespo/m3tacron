@@ -54,6 +54,61 @@ def _sort_card_stats(data: list[dict], sort_metric: str, sort_direction: str) ->
     return sorted(data, key=sort_key, reverse=(sort_direction == "desc"))
 
 
+def _to_float(value) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _apply_card_stat_ranges(data: list[dict], filters: dict) -> list[dict]:
+    """Post-aggregation filter on card usage stats (AND between metrics)."""
+    lists_min = _to_float(filters.get("lists_min"))
+    lists_max = _to_float(filters.get("lists_max"))
+    entries_min = _to_float(filters.get("entries_min"))
+    entries_max = _to_float(filters.get("entries_max"))
+    games_min = _to_float(filters.get("games_min"))
+    games_max = _to_float(filters.get("games_max"))
+    win_rate_min = _to_float(filters.get("win_rate_min"))
+    win_rate_max = _to_float(filters.get("win_rate_max"))
+    if all(
+        x is None
+        for x in (
+            lists_min, lists_max, entries_min, entries_max,
+            games_min, games_max, win_rate_min, win_rate_max,
+        )
+    ):
+        return data
+
+    out: list[dict] = []
+    for row in data:
+        lists_v = float(row.get("list_count", row.get("different_lists_count", 0)) or 0)
+        entries_v = float(row.get("entries_count", 0) or 0)
+        games_v = float(row.get("games_count", 0) or 0)
+        wins_v = float(row.get("wins", 0) or 0)
+        win_rate_v = round((wins_v / games_v) * 100, 1) if games_v else 0.0
+        if lists_min is not None and lists_v < lists_min:
+            continue
+        if lists_max is not None and lists_v > lists_max:
+            continue
+        if entries_min is not None and entries_v < entries_min:
+            continue
+        if entries_max is not None and entries_v > entries_max:
+            continue
+        if games_min is not None and games_v < games_min:
+            continue
+        if games_max is not None and games_v > games_max:
+            continue
+        if win_rate_min is not None and win_rate_v < win_rate_min:
+            continue
+        if win_rate_max is not None and win_rate_v > win_rate_max:
+            continue
+        out.append(row)
+    return out
+
+
 def _build_filters(
     formats: list[str] | None = None,
     factions: list[str] | None = None,
@@ -282,6 +337,14 @@ def get_pilots(
     date_end: str | None = Query(None),
     player_count_min: int | None = Query(None),
     player_count_max: int | None = Query(None),
+    lists_min: str | None = Query(None),
+    lists_max: str | None = Query(None),
+    entries_min: str | None = Query(None),
+    entries_max: str | None = Query(None),
+    games_min: str | None = Query(None),
+    games_max: str | None = Query(None),
+    win_rate_min: str | None = Query(None),
+    win_rate_max: str | None = Query(None),
 ):
     effective_search = search or search_text
     filters = _build_filters(
@@ -350,7 +413,14 @@ def get_pilots(
         return _compute_cards(data_source, "pilots", filters)
 
     data = get_cached_or_compute(cache_key, compute)
-    # Sort AFTER the cache lookup — the heavy aggregation is sort-independent.
+    # Usage-stat ranges are applied post-cache so range changes reuse the
+    # expensive aggregation. Sort is applied afterwards as well.
+    data = _apply_card_stat_ranges(data, {
+        "lists_min": lists_min, "lists_max": lists_max,
+        "entries_min": entries_min, "entries_max": entries_max,
+        "games_min": games_min, "games_max": games_max,
+        "win_rate_min": win_rate_min, "win_rate_max": win_rate_max,
+    })
     data = _sort_card_stats(data, sort_metric, sort_direction)
     total = len(data)
     items = data[page * size : (page + 1) * size]
@@ -395,6 +465,14 @@ def get_upgrades(
     date_end: str | None = Query(None),
     player_count_min: int | None = Query(None),
     player_count_max: int | None = Query(None),
+    lists_min: str | None = Query(None),
+    lists_max: str | None = Query(None),
+    entries_min: str | None = Query(None),
+    entries_max: str | None = Query(None),
+    games_min: str | None = Query(None),
+    games_max: str | None = Query(None),
+    win_rate_min: str | None = Query(None),
+    win_rate_max: str | None = Query(None),
 ):
     effective_search = search or search_text
     filters = _build_filters(
@@ -437,7 +515,14 @@ def get_upgrades(
         return _compute_cards(data_source, "upgrades", filters)
 
     data = get_cached_or_compute(cache_key, compute)
-    # Sort AFTER the cache lookup — the heavy aggregation is sort-independent.
+    # Usage-stat ranges are applied post-cache so range changes reuse the
+    # expensive aggregation. Sort is applied afterwards as well.
+    data = _apply_card_stat_ranges(data, {
+        "lists_min": lists_min, "lists_max": lists_max,
+        "entries_min": entries_min, "entries_max": entries_max,
+        "games_min": games_min, "games_max": games_max,
+        "win_rate_min": win_rate_min, "win_rate_max": win_rate_max,
+    })
     data = _sort_card_stats(data, sort_metric, sort_direction)
     total = len(data)
     items = data[page * size : (page + 1) * size]

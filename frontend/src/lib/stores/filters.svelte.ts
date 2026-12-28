@@ -457,6 +457,16 @@ type FieldKey =
     | 'isLimited'
     | 'isGeneric'
     | 'selectedBaseSizes'
+    | 'initMin'
+    | 'initMax'
+    | 'hullMin'
+    | 'hullMax'
+    | 'shieldsMin'
+    | 'shieldsMax'
+    | 'agilityMin'
+    | 'agilityMax'
+    | 'attackMin'
+    | 'attackMax'
     | 'listsMin'
     | 'listsMax'
     | 'entriesMin'
@@ -528,6 +538,24 @@ const ROUTE_FIELDS: Record<RouteId, readonly FieldKey[]> = {
         'isLimited',
         'isGeneric',
         'selectedBaseSizes',
+        'initMin',
+        'initMax',
+        'hullMin',
+        'hullMax',
+        'shieldsMin',
+        'shieldsMax',
+        'agilityMin',
+        'agilityMax',
+        'attackMin',
+        'attackMax',
+        'listsMin',
+        'listsMax',
+        'entriesMin',
+        'entriesMax',
+        'gamesMin',
+        'gamesMax',
+        'winRateMin',
+        'winRateMax',
         'slotCounts',
         'slotCountMode',
         'selectedSlots',
@@ -673,6 +701,16 @@ const SINGLE_KEY: Record<FieldKey, string> = {
     isUnique: 'is_unique',
     isLimited: 'is_limited',
     isGeneric: 'is_not_limited',
+    initMin: 'init_min',
+    initMax: 'init_max',
+    hullMin: 'hull_min',
+    hullMax: 'hull_max',
+    shieldsMin: 'shields_min',
+    shieldsMax: 'shields_max',
+    agilityMin: 'agility_min',
+    agilityMax: 'agility_max',
+    attackMin: 'attack_min',
+    attackMax: 'attack_max',
     sortBy: 'sort_metric',
     sortDirection: 'sort_direction',
     pilotFilterMode: 'pilot_mode',
@@ -873,6 +911,36 @@ function toSearchParams(routeId: RouteId): URLSearchParams {
                 if (isGeneric) {
                     params.set(SINGLE_KEY.isGeneric, 'true');
                 }
+                break;
+            case 'initMin':
+                if (initMin) params.set(SINGLE_KEY.initMin, initMin);
+                break;
+            case 'initMax':
+                if (initMax) params.set(SINGLE_KEY.initMax, initMax);
+                break;
+            case 'hullMin':
+                if (hullMin) params.set(SINGLE_KEY.hullMin, hullMin);
+                break;
+            case 'hullMax':
+                if (hullMax) params.set(SINGLE_KEY.hullMax, hullMax);
+                break;
+            case 'shieldsMin':
+                if (shieldsMin) params.set(SINGLE_KEY.shieldsMin, shieldsMin);
+                break;
+            case 'shieldsMax':
+                if (shieldsMax) params.set(SINGLE_KEY.shieldsMax, shieldsMax);
+                break;
+            case 'agilityMin':
+                if (agilityMin) params.set(SINGLE_KEY.agilityMin, agilityMin);
+                break;
+            case 'agilityMax':
+                if (agilityMax) params.set(SINGLE_KEY.agilityMax, agilityMax);
+                break;
+            case 'attackMin':
+                if (attackMin) params.set(SINGLE_KEY.attackMin, attackMin);
+                break;
+            case 'attackMax':
+                if (attackMax) params.set(SINGLE_KEY.attackMax, attackMax);
                 break;
             case 'pilotFilterMode':
                 if (pilotFilterMode === 'all') params.set(SINGLE_KEY.pilotFilterMode, 'all');
@@ -1178,6 +1246,16 @@ function applyFromSearchParams(params: URLSearchParams, routeId?: RouteId): void
     if (params.has('is_not_limited')) {
         isGeneric = params.get('is_not_limited') === 'true';
     }
+    if (params.has('init_min')) { const v = params.get('init_min') ?? ''; if (v) initMin = v; }
+    if (params.has('init_max')) { const v = params.get('init_max') ?? ''; if (v) initMax = v; }
+    if (params.has('hull_min')) { const v = params.get('hull_min') ?? ''; if (v) hullMin = v; }
+    if (params.has('hull_max')) { const v = params.get('hull_max') ?? ''; if (v) hullMax = v; }
+    if (params.has('shields_min')) { const v = params.get('shields_min') ?? ''; if (v) shieldsMin = v; }
+    if (params.has('shields_max')) { const v = params.get('shields_max') ?? ''; if (v) shieldsMax = v; }
+    if (params.has('agility_min')) { const v = params.get('agility_min') ?? ''; if (v) agilityMin = v; }
+    if (params.has('agility_max')) { const v = params.get('agility_max') ?? ''; if (v) agilityMax = v; }
+    if (params.has('attack_min')) { const v = params.get('attack_min') ?? ''; if (v) attackMin = v; }
+    if (params.has('attack_max')) { const v = params.get('attack_max') ?? ''; if (v) attackMax = v; }
     if (params.has('pilot_mode')) {
         const v = params.get('pilot_mode');
         if (v === 'all' || v === 'any') pilotFilterMode = v;

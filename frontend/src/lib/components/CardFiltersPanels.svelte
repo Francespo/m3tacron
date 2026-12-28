@@ -45,6 +45,7 @@
         { label: "Hull", min: "hullMin" as const, max: "hullMax" as const, color: "#facc15", font: "hull" },
         { label: "Shields", min: "shieldsMin" as const, max: "shieldsMax" as const, color: "#60a5fa", font: "shield" },
         { label: "Agility", min: "agilityMin" as const, max: "agilityMax" as const, color: "#4ade80", font: "agility" },
+        { label: "Attack", min: "attackMin" as const, max: "attackMax" as const, color: "#f87171", font: "attack" },
     ];
     // Point/Loadout banner colors (match Upgrade/Pilot card PTS/LV badges)
     const POINTS_COLOR = "#34d399"; // emerald-400
@@ -190,7 +191,7 @@
                 </button>
                 {#if statsOpen}<div class="px-3.5 pb-3.5 pt-1 space-y-3">
                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-2">
-                    <!-- Left: 6 capsules — Initiative/Hull/Shields/Agility/Charges/Force (equal height, equal gap) -->
+                    <!-- Left: 7 capsules — Initiative/Hull/Shields/Agility/Attack/Charges/Force (equal height, equal gap) -->
                     <div class="grid grid-cols-1 gap-2 content-start auto-rows-fr">
                         {#each STAT_ROWS as row}
                             <label class="flex items-center gap-2 py-1.5 border-b border-white/5">
