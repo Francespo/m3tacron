@@ -8,6 +8,8 @@
         { label: "Double Turret", minKey: "doubleTurretMin" as const, maxKey: "doubleTurretMax" as const },
         { label: "Full Front", minKey: "fullFrontMin" as const, maxKey: "fullFrontMax" as const },
         { label: "Rear Arc", minKey: "rearArcMin" as const, maxKey: "rearArcMax" as const },
+        { label: "Left Arc", minKey: "leftArcMin" as const, maxKey: "leftArcMax" as const },
+        { label: "Right Arc", minKey: "rightArcMin" as const, maxKey: "rightArcMax" as const },
         { label: "Bullseye", minKey: "bullseyeMin" as const, maxKey: "bullseyeMax" as const },
     ];
 </script>

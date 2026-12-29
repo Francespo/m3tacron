@@ -115,6 +115,7 @@ def test_pilots_endpoint_forwards_advanced_stats_and_applies_ranges(monkeypatch)
     res = client.get(
         "/api/cards/pilots?formats=xwa&hull_min=5&hull_max=8&attack_min=3"
         "&init_min=2&shields_max=2&agility_min=1&lists_min=10&games_max=100"
+        "&left_arc_min=4&right_arc_max=4"
     )
     assert res.status_code == 200
     data = res.json()
@@ -126,6 +127,8 @@ def test_pilots_endpoint_forwards_advanced_stats_and_applies_ranges(monkeypatch)
     assert captured["init_min"] == 2
     assert captured["shields_max"] == 2
     assert captured["agility_min"] == 1
+    assert captured["left_arc_min"] == 4
+    assert captured["right_arc_max"] == 4
 
 
 def test_upgrades_endpoint_applies_stat_ranges(monkeypatch):

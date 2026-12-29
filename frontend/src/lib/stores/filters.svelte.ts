@@ -133,6 +133,10 @@ let rearArcMin = $state('');
 let rearArcMax = $state('');
 let bullseyeMin = $state('');
 let bullseyeMax = $state('');
+let leftArcMin = $state('');
+let leftArcMax = $state('');
+let rightArcMin = $state('');
+let rightArcMax = $state('');
 // Resources
 let chargesMin = $state('');
 let chargesMax = $state('');
@@ -238,6 +242,8 @@ function buildActiveChips(): FilterChip[] {
     if (fullFrontMin || fullFrontMax) chips.push({ key: 'fullFront', label: `Full Front: ${fullFrontMin || 0}-${fullFrontMax || '∞'}` });
     if (rearArcMin || rearArcMax) chips.push({ key: 'rearArc', label: `Rear Arc: ${rearArcMin || 0}-${rearArcMax || '∞'}` });
     if (bullseyeMin || bullseyeMax) chips.push({ key: 'bullseye', label: `Bullseye: ${bullseyeMin || 0}-${bullseyeMax || '∞'}` });
+    if (leftArcMin || leftArcMax) chips.push({ key: 'leftArc', label: `Left Arc: ${leftArcMin || 0}-${leftArcMax || '∞'}` });
+    if (rightArcMin || rightArcMax) chips.push({ key: 'rightArc', label: `Right Arc: ${rightArcMin || 0}-${rightArcMax || '∞'}` });
     if (chargesMin || chargesMax) chips.push({ key: 'charges', label: `Charges: ${chargesMin || 0}-${chargesMax || '∞'}` });
     if (isRecurring) chips.push({ key: 'isRecurring', label: 'Recurring' });
     if (isNotRecurring) chips.push({ key: 'isNotRecurring', label: 'Not recurring' });
@@ -344,6 +350,8 @@ function removeChip(key: string) {
     else if (key === 'fullFront') { fullFrontMin = ''; fullFrontMax = ''; }
     else if (key === 'rearArc') { rearArcMin = ''; rearArcMax = ''; }
     else if (key === 'bullseye') { bullseyeMin = ''; bullseyeMax = ''; }
+    else if (key === 'leftArc') { leftArcMin = ''; leftArcMax = ''; }
+    else if (key === 'rightArc') { rightArcMin = ''; rightArcMax = ''; }
     else if (key === 'charges') { chargesMin = ''; chargesMax = ''; }
     else if (key === 'isRecurring') isRecurring = false;
     else if (key === 'isNotRecurring') isNotRecurring = false;
@@ -412,6 +420,8 @@ function resetAll() {
     fullFrontMin = ''; fullFrontMax = '';
     rearArcMin = ''; rearArcMax = '';
     bullseyeMin = ''; bullseyeMax = '';
+    leftArcMin = ''; leftArcMax = '';
+    rightArcMin = ''; rightArcMax = '';
     chargesMin = ''; chargesMax = ''; isRecurring = false; isNotRecurring = false;
     forceMin = ''; forceMax = '';
     selectedUsedSlots = []; usedSlotFilterMode = 'any';
@@ -504,6 +514,10 @@ type FieldKey =
     | 'rearArcMax'
     | 'bullseyeMin'
     | 'bullseyeMax'
+    | 'leftArcMin'
+    | 'leftArcMax'
+    | 'rightArcMin'
+    | 'rightArcMax'
     | 'chargesMin'
     | 'chargesMax'
     | 'isRecurring'
@@ -581,6 +595,10 @@ const ROUTE_FIELDS: Record<RouteId, readonly FieldKey[]> = {
         'rearArcMax',
         'bullseyeMin',
         'bullseyeMax',
+        'leftArcMin',
+        'leftArcMax',
+        'rightArcMin',
+        'rightArcMax',
         'chargesMin',
         'chargesMax',
         'isRecurring',
@@ -735,6 +753,10 @@ const SINGLE_KEY: Record<FieldKey, string> = {
     rearArcMax: 'rear_arc_max',
     bullseyeMin: 'bullseye_min',
     bullseyeMax: 'bullseye_max',
+    leftArcMin: 'left_arc_min',
+    leftArcMax: 'left_arc_max',
+    rightArcMin: 'right_arc_min',
+    rightArcMax: 'right_arc_max',
     chargesMin: 'charges_min',
     chargesMax: 'charges_max',
     isRecurring: 'is_recurring',
@@ -1041,6 +1063,18 @@ function toSearchParams(routeId: RouteId): URLSearchParams {
             case 'bullseyeMax':
                 if (bullseyeMax) params.set(SINGLE_KEY.bullseyeMax, bullseyeMax);
                 break;
+            case 'leftArcMin':
+                if (leftArcMin) params.set(SINGLE_KEY.leftArcMin, leftArcMin);
+                break;
+            case 'leftArcMax':
+                if (leftArcMax) params.set(SINGLE_KEY.leftArcMax, leftArcMax);
+                break;
+            case 'rightArcMin':
+                if (rightArcMin) params.set(SINGLE_KEY.rightArcMin, rightArcMin);
+                break;
+            case 'rightArcMax':
+                if (rightArcMax) params.set(SINGLE_KEY.rightArcMax, rightArcMax);
+                break;
             case 'chargesMin':
                 if (chargesMin) params.set(SINGLE_KEY.chargesMin, chargesMin);
                 break;
@@ -1337,6 +1371,10 @@ function applyFromSearchParams(params: URLSearchParams, routeId?: RouteId): void
     if (params.has('rear_arc_max')) { const v = params.get('rear_arc_max') ?? ''; if (v) rearArcMax = v; }
     if (params.has('bullseye_min')) { const v = params.get('bullseye_min') ?? ''; if (v) bullseyeMin = v; }
     if (params.has('bullseye_max')) { const v = params.get('bullseye_max') ?? ''; if (v) bullseyeMax = v; }
+    if (params.has('left_arc_min')) { const v = params.get('left_arc_min') ?? ''; if (v) leftArcMin = v; }
+    if (params.has('left_arc_max')) { const v = params.get('left_arc_max') ?? ''; if (v) leftArcMax = v; }
+    if (params.has('right_arc_min')) { const v = params.get('right_arc_min') ?? ''; if (v) rightArcMin = v; }
+    if (params.has('right_arc_max')) { const v = params.get('right_arc_max') ?? ''; if (v) rightArcMax = v; }
     if (params.has('charges_min')) { const v = params.get('charges_min') ?? ''; if (v) chargesMin = v; }
     if (params.has('charges_max')) { const v = params.get('charges_max') ?? ''; if (v) chargesMax = v; }
     if (params.has('is_recurring')) isRecurring = params.get('is_recurring') === 'true';
@@ -1461,7 +1499,7 @@ const DATASET_KEYS: Record<string, boolean> = {
     selectedCities: true, dateStart: true, dateEnd: true,
 };
 const LOCAL_KEYS_BY_ROUTE: Record<RouteId, string[]> = {
-    cards: ['selectedFactions','selectedShips','searchName','pointsMin','pointsMax','loadoutMin','loadoutMax','isUnique','isLimited','isGeneric','selectedBaseSizes','initMin','initMax','hullMin','hullMax','shieldsMin','shieldsMax','agilityMin','agilityMax','attackMin','attackMax','slotCounts','slotCountMode','selectedSlots','slotFilterMode','hasMultipleSlots','selectedKeywords','keywordFilterMode','actionPairs','actionPairMode','selectedActions','actionFilterMode','selectedLinkedActions','linkedActionFilterMode','frontArcMin','frontArcMax','singleTurretMin','singleTurretMax','doubleTurretMin','doubleTurretMax','fullFrontMin','fullFrontMax','rearArcMin','rearArcMax','bullseyeMin','bullseyeMax','chargesMin','chargesMax','isRecurring','isNotRecurring','forceMin','forceMax','selectedUsedSlots','usedSlotFilterMode','selectedUsedDoubleSlots','usedDoubleSlotFilterMode','onlyMultiSlot','listsMin','listsMax','entriesMin','entriesMax','gamesMin','gamesMax','winRateMin','winRateMax','sortBy','sortDirection'],
+    cards: ['selectedFactions','selectedShips','searchName','pointsMin','pointsMax','loadoutMin','loadoutMax','isUnique','isLimited','isGeneric','selectedBaseSizes','initMin','initMax','hullMin','hullMax','shieldsMin','shieldsMax','agilityMin','agilityMax','attackMin','attackMax','slotCounts','slotCountMode','selectedSlots','slotFilterMode','hasMultipleSlots','selectedKeywords','keywordFilterMode','actionPairs','actionPairMode','selectedActions','actionFilterMode','selectedLinkedActions','linkedActionFilterMode','frontArcMin','frontArcMax','singleTurretMin','singleTurretMax','doubleTurretMin','doubleTurretMax','fullFrontMin','fullFrontMax','rearArcMin','rearArcMax','bullseyeMin','bullseyeMax','leftArcMin','leftArcMax','rightArcMin','rightArcMax','chargesMin','chargesMax','isRecurring','isNotRecurring','forceMin','forceMax','selectedUsedSlots','usedSlotFilterMode','selectedUsedDoubleSlots','usedDoubleSlotFilterMode','onlyMultiSlot','listsMin','listsMax','entriesMin','entriesMax','gamesMin','gamesMax','winRateMin','winRateMax','sortBy','sortDirection'],
     lists: ['selectedFactions','selectedShips','selectedPilots','pilotFilterMode','shipFilterMode','listsMin','listsMax','entriesMin','entriesMax','gamesMin','gamesMax','winRateMin','winRateMax','costMin','costMax','sortBy','sortDirection'],
     ships: ['selectedFactions','selectedShips','shipFilterMode','listsMin','listsMax','entriesMin','entriesMax','gamesMin','gamesMax','winRateMin','winRateMax','sortBy','sortDirection'],
     squadrons: ['selectedFactions','selectedShips','shipFilterMode','listsMin','listsMax','entriesMin','entriesMax','gamesMin','gamesMax','winRateMin','winRateMax','sortBy','sortDirection'],
@@ -1512,6 +1550,10 @@ function snapshotLocal(route: RouteId): Record<string, unknown> {
             case 'rearArcMax': out[k] = rearArcMax; break;
             case 'bullseyeMin': out[k] = bullseyeMin; break;
             case 'bullseyeMax': out[k] = bullseyeMax; break;
+            case 'leftArcMin': out[k] = leftArcMin; break;
+            case 'leftArcMax': out[k] = leftArcMax; break;
+            case 'rightArcMin': out[k] = rightArcMin; break;
+            case 'rightArcMax': out[k] = rightArcMax; break;
             case 'chargesMin': out[k] = chargesMin; break;
             case 'chargesMax': out[k] = chargesMax; break;
             case 'isRecurring': out[k] = isRecurring; break;
@@ -1630,6 +1672,10 @@ function clearLocalKeysForRoutesExcept(activeRoute: RouteId): void {
             case 'rearArcMax': rearArcMax = ''; break;
             case 'bullseyeMin': bullseyeMin = ''; break;
             case 'bullseyeMax': bullseyeMax = ''; break;
+            case 'leftArcMin': leftArcMin = ''; break;
+            case 'leftArcMax': leftArcMax = ''; break;
+            case 'rightArcMin': rightArcMin = ''; break;
+            case 'rightArcMax': rightArcMax = ''; break;
             case 'chargesMin': chargesMin = ''; break;
             case 'chargesMax': chargesMax = ''; break;
             case 'isRecurring': isRecurring = false; break;
@@ -1718,6 +1764,10 @@ function applyLocalSnapshot(route: RouteId, snap: Record<string, unknown>): void
     if (has('rearArcMax') && typeof snap['rearArcMax']==='string') rearArcMax = snap['rearArcMax'] as string;
     if (has('bullseyeMin') && typeof snap['bullseyeMin']==='string') bullseyeMin = snap['bullseyeMin'] as string;
     if (has('bullseyeMax') && typeof snap['bullseyeMax']==='string') bullseyeMax = snap['bullseyeMax'] as string;
+    if (has('leftArcMin') && typeof snap['leftArcMin']==='string') leftArcMin = snap['leftArcMin'] as string;
+    if (has('leftArcMax') && typeof snap['leftArcMax']==='string') leftArcMax = snap['leftArcMax'] as string;
+    if (has('rightArcMin') && typeof snap['rightArcMin']==='string') rightArcMin = snap['rightArcMin'] as string;
+    if (has('rightArcMax') && typeof snap['rightArcMax']==='string') rightArcMax = snap['rightArcMax'] as string;
     if (has('chargesMin') && typeof snap['chargesMin']==='string') chargesMin = snap['chargesMin'] as string;
     if (has('chargesMax') && typeof snap['chargesMax']==='string') chargesMax = snap['chargesMax'] as string;
     if (has('isRecurring') && typeof snap['isRecurring']==='boolean') isRecurring = snap['isRecurring'] as boolean;
@@ -1886,6 +1936,10 @@ export const filters = {
     get rearArcMax() { return rearArcMax; }, set rearArcMax(v: string) { rearArcMax = v; },
     get bullseyeMin() { return bullseyeMin; }, set bullseyeMin(v: string) { bullseyeMin = v; },
     get bullseyeMax() { return bullseyeMax; }, set bullseyeMax(v: string) { bullseyeMax = v; },
+    get leftArcMin() { return leftArcMin; }, set leftArcMin(v: string) { leftArcMin = v; },
+    get leftArcMax() { return leftArcMax; }, set leftArcMax(v: string) { leftArcMax = v; },
+    get rightArcMin() { return rightArcMin; }, set rightArcMin(v: string) { rightArcMin = v; },
+    get rightArcMax() { return rightArcMax; }, set rightArcMax(v: string) { rightArcMax = v; },
     get chargesMin() { return chargesMin; }, set chargesMin(v: string) { chargesMin = v; },
     get chargesMax() { return chargesMax; }, set chargesMax(v: string) { chargesMax = v; },
     get isRecurring() { return isRecurring; }, set isRecurring(v: boolean) { isRecurring = v; },

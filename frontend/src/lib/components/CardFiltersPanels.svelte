@@ -37,6 +37,8 @@
         { label: "Double Turret", font: "doubleturretarc", minKey: "doubleTurretMin" as const, maxKey: "doubleTurretMax" as const },
         { label: "Full Front", font: "fullfrontarc", minKey: "fullFrontMin" as const, maxKey: "fullFrontMax" as const },
         { label: "Rear Arc", font: "reararc", minKey: "rearArcMin" as const, maxKey: "rearArcMax" as const },
+        { label: "Left Arc", font: "leftarc", minKey: "leftArcMin" as const, maxKey: "leftArcMax" as const },
+        { label: "Right Arc", font: "rightarc", minKey: "rightArcMin" as const, maxKey: "rightArcMax" as const },
         { label: "Bullseye", font: "bullseyearc", minKey: "bullseyeMin" as const, maxKey: "bullseyeMax" as const },
     ];
 
@@ -228,7 +230,7 @@
                             <input type="number" inputmode="numeric" placeholder="—" class="w-[48px] bg-black border border-border-dark rounded px-1.5 py-1 text-xs font-mono text-primary placeholder:text-secondary/40 focus:border-primary focus:outline-none" bind:value={filters.forceMax} aria-label="Force max" />
                         </label>
                     </div>
-                    <!-- Right: 6 Arcs — same count/height/gap as left for equal vertical space -->
+                    <!-- Right: 8 Arcs — all attack arcs in the game data (OR between arcs) -->
                     <div class="grid grid-cols-1 gap-2 content-start auto-rows-fr">
                         {#each ARCS as arc}
                             <label class="flex items-center gap-1.5 py-1.5 border-b border-white/5">

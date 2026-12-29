@@ -170,6 +170,10 @@ def _build_filters(
     rear_arc_max: int | None = None,
     bullseye_min: int | None = None,
     bullseye_max: int | None = None,
+    left_arc_min: int | None = None,
+    left_arc_max: int | None = None,
+    right_arc_min: int | None = None,
+    right_arc_max: int | None = None,
     charges_min: int | None = None,
     charges_max: int | None = None,
     is_recurring: bool = False,
@@ -250,6 +254,10 @@ def _build_filters(
         "rear_arc_max": rear_arc_max,
         "bullseye_min": bullseye_min,
         "bullseye_max": bullseye_max,
+        "left_arc_min": left_arc_min,
+        "left_arc_max": left_arc_max,
+        "right_arc_min": right_arc_min,
+        "right_arc_max": right_arc_max,
         "charges_min": charges_min,
         "charges_max": charges_max,
         "is_recurring": is_recurring,
@@ -298,6 +306,10 @@ def get_pilots(
     rear_arc_max: int | None = Query(None),
     bullseye_min: int | None = Query(None),
     bullseye_max: int | None = Query(None),
+    left_arc_min: int | None = Query(None),
+    left_arc_max: int | None = Query(None),
+    right_arc_min: int | None = Query(None),
+    right_arc_max: int | None = Query(None),
     charges_min: int | None = Query(None),
     charges_max: int | None = Query(None),
     is_recurring: bool = Query(False),
@@ -371,6 +383,8 @@ def get_pilots(
         full_front_min=full_front_min, full_front_max=full_front_max,
         rear_arc_min=rear_arc_min, rear_arc_max=rear_arc_max,
         bullseye_min=bullseye_min, bullseye_max=bullseye_max,
+        left_arc_min=left_arc_min, left_arc_max=left_arc_max,
+        right_arc_min=right_arc_min, right_arc_max=right_arc_max,
         charges_min=charges_min, charges_max=charges_max,
         is_recurring=is_recurring, is_not_recurring=is_not_recurring,
         force_min=force_min, force_max=force_max,
@@ -398,7 +412,7 @@ def get_pilots(
         f"|{action_pairs or ''}|{action_pair_mode or ''}"
         f"|{','.join(sorted(actions or []))}|{action_mode or ''}"
         f"|{','.join(sorted(linked_actions or []))}|{linked_action_mode or ''}"
-        f"|{front_arc_min}|{front_arc_max}|{single_turret_min}|{single_turret_max}|{double_turret_min}|{double_turret_max}|{full_front_min}|{full_front_max}|{rear_arc_min}|{rear_arc_max}|{bullseye_min}|{bullseye_max}"
+        f"|{front_arc_min}|{front_arc_max}|{single_turret_min}|{single_turret_max}|{double_turret_min}|{double_turret_max}|{full_front_min}|{full_front_max}|{rear_arc_min}|{rear_arc_max}|{bullseye_min}|{bullseye_max}|{left_arc_min}|{left_arc_max}|{right_arc_min}|{right_arc_max}"
         f"|{charges_min}|{charges_max}|{is_recurring}|{is_not_recurring}|{force_min}|{force_max}"
         f"|{','.join(sorted(platforms or []))}"
         f"|{','.join(sorted(continent or []))}"
