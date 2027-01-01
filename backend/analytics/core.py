@@ -166,6 +166,8 @@ def aggregate_card_stats(
         ("Full Front Arc", filters.get("full_front_min"), filters.get("full_front_max")),
         ("Rear Arc", filters.get("rear_arc_min"), filters.get("rear_arc_max")),
         ("Bullseye Arc", filters.get("bullseye_min"), filters.get("bullseye_max")),
+        ("Left Arc", filters.get("left_arc_min"), filters.get("left_arc_max")),
+        ("Right Arc", filters.get("right_arc_min"), filters.get("right_arc_max")),
     ]:
         try:
             lo = int(param_min) if _arc_has_filter(param_min) else None

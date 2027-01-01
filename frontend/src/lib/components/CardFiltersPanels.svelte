@@ -37,6 +37,8 @@
         { label: "Double Turret", font: "doubleturretarc", minKey: "doubleTurretMin" as const, maxKey: "doubleTurretMax" as const },
         { label: "Full Front", font: "fullfrontarc", minKey: "fullFrontMin" as const, maxKey: "fullFrontMax" as const },
         { label: "Rear Arc", font: "reararc", minKey: "rearArcMin" as const, maxKey: "rearArcMax" as const },
+        { label: "Left Arc", font: "leftarc", minKey: "leftArcMin" as const, maxKey: "leftArcMax" as const },
+        { label: "Right Arc", font: "rightarc", minKey: "rightArcMin" as const, maxKey: "rightArcMax" as const },
         { label: "Bullseye", font: "bullseyearc", minKey: "bullseyeMin" as const, maxKey: "bullseyeMax" as const },
     ];
 
@@ -45,6 +47,7 @@
         { label: "Hull", min: "hullMin" as const, max: "hullMax" as const, color: "#facc15", font: "hull" },
         { label: "Shields", min: "shieldsMin" as const, max: "shieldsMax" as const, color: "#60a5fa", font: "shield" },
         { label: "Agility", min: "agilityMin" as const, max: "agilityMax" as const, color: "#4ade80", font: "agility" },
+        { label: "Attack", min: "attackMin" as const, max: "attackMax" as const, color: "#f87171", font: "attack" },
     ];
     // Point/Loadout banner colors (match Upgrade/Pilot card PTS/LV badges)
     const POINTS_COLOR = "#34d399"; // emerald-400
@@ -190,7 +193,7 @@
                 </button>
                 {#if statsOpen}<div class="px-3.5 pb-3.5 pt-1 space-y-3">
                 <div class="grid grid-cols-1 xl:grid-cols-2 gap-2">
-                    <!-- Left: 6 capsules — Initiative/Hull/Shields/Agility/Charges/Force (equal height, equal gap) -->
+                    <!-- Left: 7 capsules — Initiative/Hull/Shields/Agility/Attack/Charges/Force (equal height, equal gap) -->
                     <div class="grid grid-cols-1 gap-2 content-start auto-rows-fr">
                         {#each STAT_ROWS as row}
                             <label class="flex items-center gap-2 py-1.5 border-b border-white/5">
@@ -227,7 +230,7 @@
                             <input type="number" inputmode="numeric" placeholder="—" class="w-[48px] bg-black border border-border-dark rounded px-1.5 py-1 text-xs font-mono text-primary placeholder:text-secondary/40 focus:border-primary focus:outline-none" bind:value={filters.forceMax} aria-label="Force max" />
                         </label>
                     </div>
-                    <!-- Right: 6 Arcs — same count/height/gap as left for equal vertical space -->
+                    <!-- Right: 8 Arcs — all attack arcs in the game data (OR between arcs) -->
                     <div class="grid grid-cols-1 gap-2 content-start auto-rows-fr">
                         {#each ARCS as arc}
                             <label class="flex items-center gap-1.5 py-1.5 border-b border-white/5">
